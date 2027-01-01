@@ -1,0 +1,217 @@
+<p align="center"><img src="Resources/Icon-72@2x.png" width="96" alt="ViDi"></p>
+<h1 align="center">ViDi</h1>
+<p align="center">App xem YouTube cho iOS 6 · A YouTube viewer for iOS 6<br>
+iPhone · iPod touch · iPad (armv7)</p>
+<p align="center"><a href="#tiếng-việt">Tiếng Việt</a> · <a href="#english">English</a> ·
+<a href="https://github.com/MichaelNguyenVNM/ViDi/releases/latest">Tải về / Download</a></p>
+
+*Vidi* là tiếng Latin, nghĩa là "tôi đã thấy". / *Vidi* is Latin for "I saw".
+
+## Hình ảnh / Screenshots
+
+**iPad**
+
+<p>
+<img src="docs/images/ipad-search.jpg" width="49%" alt="iPad: tìm kiếm / search">
+<img src="docs/images/ipad-watch.jpg" width="49%" alt="iPad: xem video / watching">
+<img src="docs/images/ipad-mini-player.jpg" width="49%" alt="iPad: trình phát thu nhỏ / mini player">
+<img src="docs/images/ipad-settings.jpg" width="49%" alt="iPad: cài đặt / settings">
+</p>
+
+**iPhone**
+
+<p>
+<img src="docs/images/iphone-search.jpg" width="24%" alt="iPhone: tìm kiếm / search">
+<img src="docs/images/iphone-suggestions.jpg" width="24%" alt="iPhone: gợi ý / suggestions">
+<img src="docs/images/iphone-mini-player.jpg" width="24%" alt="iPhone: trình phát thu nhỏ / mini player">
+<img src="docs/images/iphone-light.jpg" width="24%" alt="iPhone: nền sáng / light theme">
+</p>
+
+---
+
+## Tiếng Việt
+
+ViDi giúp các máy đời cũ chạy iOS 6 xem lại được YouTube. App viết bằng Objective-C, giao diện tiếng Việt.
+
+### Tính năng
+
+- Tìm kiếm có gợi ý khi gõ, dán liên kết, xem video và video liên quan. Không cần đăng nhập.
+- Trình phát thu nhỏ: bấm lùi hoặc kéo video xuống thì video chạy tiếp ở góc màn hình. Chạm để mở lại,
+  kéo để đổi góc, bấm ✕ để tắt.
+- Phát tiếng ở nền khi về Home hoặc khoá máy. Lúc đó app chỉ tải tiếng, không tải hình.
+- Tự phát video tiếp theo.
+- Chọn chất lượng tối đa từ 240p đến 1080p. App giữ bản nét nhất mà mạng kham được: tự hạ khi bị khựng,
+  tự nâng khi mạng khoẻ lại.
+- Giao diện sáng và tối, dạng lưới trên iPad.
+- Đăng nhập bằng mã như trên TV (nhập mã ở `google.com/device`) để xem đề xuất, kênh đăng ký và lịch sử.
+
+### Tải và cài đặt
+
+Cần máy đã jailbreak, iOS 6.0 trở lên. Tải file ở trang
+**[Releases](https://github.com/MichaelNguyenVNM/ViDi/releases/latest)**:
+
+| File | Cách cài |
+|---|---|
+| `ViDi.deb` | Chép vào máy, mở bằng iFile hoặc Filza rồi chọn cài. Hoặc qua SSH: `dpkg -i ViDi.deb && su mobile -c uicache` |
+| `ViDi.ipa` | Cài AppSync Unified trước, rồi cài bằng công cụ cài IPA bạn hay dùng |
+
+Ngày giờ trên máy phải đúng, nếu không mọi kết nối HTTPS đều lỗi.
+
+### Tự build ra IPA
+
+Đã thử trên Ubuntu chạy trong WSL 2 của Windows 11.
+
+1. Cài công cụ và [Theos](https://theos.dev/docs/installation-linux):
+
+   ```bash
+   sudo apt update && sudo apt install -y build-essential curl fakeroot git perl python3 rsync unzip zip
+   bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+   export THEOS=~/theos
+   ```
+
+2. Kiểm tra có SDK iOS 9.3 tại `$THEOS/sdks/iPhoneOS9.3.sdk`. Nếu chưa có, lấy từ
+   [theos/sdks](https://github.com/theos/sdks).
+
+3. Build:
+
+   ```bash
+   git clone https://github.com/MichaelNguyenVNM/ViDi.git
+   cd ViDi
+   bash build.sh
+   ```
+
+Kết quả nằm trong `dist/`: **`ViDi.ipa`** và `ViDi.deb`.
+
+`tools/make_assets.py` vẽ lại icon. `tests/core_tests.m` là test cho phần `Core/`, chạy bằng GNUstep; test cần
+các phản hồi mẫu của YouTube, không kèm trong repo.
+
+### Thử trên máy qua SSH
+
+```bash
+VD_TEST=1 bash build.sh            # bản thử, ghi trạng thái vào /tmp/vd.log
+export DEVICE=<địa chỉ IP của máy>  # KEY=<khoá SSH> nếu không dùng ~/.ssh/id_rsa
+bash tools/device.sh install dist-test/ViDi-test.deb
+bash tools/device.sh run 'uiopen vidi://watch/aqz-KE-bpKQ; sleep 12; cat /tmp/vd.log'
+```
+
+Đã chạy trên iPad 4 (iOS 6.1.3) và iPhone 5 (iOS 6.1.4).
+
+### Cách hoạt động
+
+| Việc | Cách làm |
+|---|---|
+| Phát video | Gọi `youtubei/v1/player` để lấy HLS. `VDPlaylist` chỉ giữ H.264 và tiếng gốc, `VDLocalServer` đưa playlist đó cho trình phát qua `127.0.0.1`. Video tải thẳng từ Google. |
+| Tìm kiếm, liên quan | Ẩn danh, không kèm tài khoản. |
+| Đăng nhập | OAuth bằng mã thiết bị. Token nằm trong Keychain và chỉ gửi tới Google. |
+
+### Giới hạn
+
+- Xem video luôn ẩn danh, kể cả khi đã đăng nhập. Video giới hạn tuổi, riêng tư, dành cho hội viên và phần lớn
+  video cho trẻ em không phát được. Video xem ở đây không vào lịch sử tài khoản.
+- YouTube có lúc báo "Đăng nhập để xác nhận bạn không phải là robot". App không lách kiểm tra này, chỉ tự chờ rồi
+  thử lại; có khi phải đợi lâu hơn.
+- Không có 1440p trở lên, vì YouTube chỉ phát các mức đó bằng VP9/AV1. Video 60 khung hình/giây dừng ở 720p.
+- Đây là API không chính thức, nên app có thể ngừng chạy khi YouTube thay đổi.
+- Chứng chỉ gốc mà iOS 6 dùng để tin máy chủ Google hết hạn ngày 28/01/2028.
+
+### Ghi công
+
+Tác giả: Long. Ý tưởng lấy HLS và lọc playlist học từ [TubeReplacer](https://github.com/Preloading/TubeReplacer);
+mã nguồn ở đây được viết mới. Ảnh minh hoạ dùng phim mở của [Blender Studio](https://studio.blender.org) (CC BY).
+
+ViDi là dự án cá nhân, không liên kết với YouTube hay Google. YouTube là nhãn hiệu của Google LLC.
+
+---
+
+## English
+
+ViDi brings YouTube back to old devices running iOS 6. It is written in Objective-C. The interface is in Vietnamese.
+
+### Features
+
+- Search with suggestions as you type, paste a link, watch videos and browse related ones. No sign-in needed.
+- Mini player: go back or drag the video down and it keeps playing in a corner. Tap to reopen, drag to another
+  corner, tap ✕ to close.
+- Background audio when you press Home or lock the device. Only the sound is downloaded, not the picture.
+- Autoplays the next video.
+- Maximum quality from 240p to 1080p. The app holds the sharpest stream your network can carry: it steps down when
+  playback stalls and back up when the network recovers.
+- Light and dark themes, with a card grid on iPad.
+- TV-style code sign-in (enter the code at `google.com/device`) for recommendations, subscriptions and history.
+
+### Download and install
+
+You need a jailbroken device on iOS 6.0 or later. Get the files from
+**[Releases](https://github.com/MichaelNguyenVNM/ViDi/releases/latest)**:
+
+| File | How to install |
+|---|---|
+| `ViDi.deb` | Copy it to the device and install it with iFile or Filza. Or over SSH: `dpkg -i ViDi.deb && su mobile -c uicache` |
+| `ViDi.ipa` | Install AppSync Unified first, then use your usual IPA installer |
+
+The device's date and time must be correct, or every HTTPS connection fails.
+
+### Build the IPA yourself
+
+Tested on Ubuntu under WSL 2 on Windows 11.
+
+1. Install the tools and [Theos](https://theos.dev/docs/installation-linux):
+
+   ```bash
+   sudo apt update && sudo apt install -y build-essential curl fakeroot git perl python3 rsync unzip zip
+   bash -c "$(curl -fsSL https://raw.githubusercontent.com/theos/theos/master/bin/install-theos)"
+   export THEOS=~/theos
+   ```
+
+2. Check that the iOS 9.3 SDK is at `$THEOS/sdks/iPhoneOS9.3.sdk`. If it is missing, get it from
+   [theos/sdks](https://github.com/theos/sdks).
+
+3. Build:
+
+   ```bash
+   git clone https://github.com/MichaelNguyenVNM/ViDi.git
+   cd ViDi
+   bash build.sh
+   ```
+
+The results are in `dist/`: **`ViDi.ipa`** and `ViDi.deb`.
+
+`tools/make_assets.py` redraws the icons. `tests/core_tests.m` covers `Core/` and runs on GNUstep; it needs saved
+YouTube responses that are not included in this repository.
+
+### Test on a device over SSH
+
+```bash
+VD_TEST=1 bash build.sh           # test build, writes its state to /tmp/vd.log
+export DEVICE=<device IP address>  # KEY=<SSH key> if it is not ~/.ssh/id_rsa
+bash tools/device.sh install dist-test/ViDi-test.deb
+bash tools/device.sh run 'uiopen vidi://watch/aqz-KE-bpKQ; sleep 12; cat /tmp/vd.log'
+```
+
+Tested on iPad 4 (iOS 6.1.3) and iPhone 5 (iOS 6.1.4).
+
+### How it works
+
+| Task | How |
+|---|---|
+| Playback | Calls `youtubei/v1/player` for an HLS stream. `VDPlaylist` keeps only H.264 and the original audio, and `VDLocalServer` hands that playlist to the system player on `127.0.0.1`. Video comes straight from Google. |
+| Search, related | Anonymous, never tied to your account. |
+| Sign-in | OAuth device code. The token stays in the Keychain and is only sent to Google. |
+
+### Limits
+
+- Playback is always anonymous, even when you are signed in. Age-restricted, private and members-only videos, and most
+  videos made for kids, do not play. What you watch here does not reach your account history.
+- YouTube sometimes asks you to "sign in to confirm you're not a bot". The app does not work around this check; it only
+  waits and tries again, and sometimes you have to wait longer.
+- Nothing above 1080p, because YouTube serves those only as VP9/AV1. 60 fps videos stop at 720p.
+- This uses an unofficial API, so the app may stop working when YouTube changes.
+- The root certificate iOS 6 uses to trust Google's servers expires on 28 January 2028.
+
+### Credits
+
+Author: Long. The idea of using HLS and filtering the playlist comes from
+[TubeReplacer](https://github.com/Preloading/TubeReplacer); the code here is newly written. Screenshots show open
+movies by [Blender Studio](https://studio.blender.org) (CC BY).
+
+ViDi is a personal project, not affiliated with YouTube or Google. YouTube is a trademark of Google LLC.
