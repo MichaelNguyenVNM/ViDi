@@ -114,6 +114,11 @@ bash tools/device.sh run 'uiopen vidi://watch/aqz-KE-bpKQ; sleep 12; cat /tmp/vd
 - Đây là API không chính thức, nên app có thể ngừng chạy khi YouTube thay đổi.
 - Chứng chỉ gốc mà iOS 6 dùng để tin máy chủ Google hết hạn ngày 28/01/2028.
 
+### Giấy phép
+
+[MIT](LICENSE): bạn được dùng, sửa và chia sẻ lại thoải mái, miễn là giữ nguyên dòng bản quyền và nội dung giấy phép.
+Hình phim trong ảnh minh hoạ thuộc Blender Studio, theo giấy phép riêng của họ.
+
 ### Ghi công
 
 Tác giả: Long. Ý tưởng lấy HLS và lọc playlist học từ [TubeReplacer](https://github.com/Preloading/TubeReplacer);
@@ -207,6 +212,11 @@ Tested on iPad 4 (iOS 6.1.3) and iPhone 5 (iOS 6.1.4).
 - Nothing above 1080p, because YouTube serves those only as VP9/AV1. 60 fps videos stop at 720p.
 - This uses an unofficial API, so the app may stop working when YouTube changes.
 - The root certificate iOS 6 uses to trust Google's servers expires on 28 January 2028.
+
+### License
+
+[MIT](LICENSE): use, change and share it freely, as long as you keep the copyright notice and the license text.
+Film images in the screenshots belong to Blender Studio under their own license.
 
 ### Credits
 
