@@ -56,10 +56,10 @@
     [VDTheme apply];
     UITabBarController *tabs = [[UITabBarController alloc] init];
     tabs.viewControllers = @[
-        [self wrap:[[VDHomeController alloc] init] title:@"Trang chủ" icon:@"tab-home"],
-        [self wrap:[[VDSearchController alloc] init] title:@"Tìm kiếm" icon:@"tab-search"],
-        [self wrap:[[VDPersonalController alloc] initWithTitle:@"Kênh đăng ký" browseId:@"FEsubscriptions"] title:@"Đăng ký" icon:@"tab-subs"],
-        [self wrap:[[VDAccountController alloc] init] title:@"Tài khoản" icon:@"tab-account"]];
+        [self wrap:[[VDHomeController alloc] init] title:VDL(@"Trang chủ", @"Home") icon:@"tab-home"],
+        [self wrap:[[VDSearchController alloc] init] title:VDL(@"Tìm kiếm", @"Search") icon:@"tab-search"],
+        [self wrap:[[VDPersonalController alloc] initWithTitle:VDL(@"Kênh đăng ký", @"Subscriptions") browseId:@"FEsubscriptions"] title:VDL(@"Đăng ký", @"Subscriptions") icon:@"tab-subs"],
+        [self wrap:[[VDAccountController alloc] init] title:VDL(@"Tài khoản", @"Account") icon:@"tab-account"]];
     self.window.backgroundColor = [VDTheme background];
     self.window.rootViewController = tabs;
 }

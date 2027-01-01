@@ -1,4 +1,5 @@
 #import "VDAuth.h"
+#import "VDSettings.h"
 #import "VDNet.h"
 #import "VDParser.h"
 #import <Security/Security.h>
@@ -83,11 +84,11 @@ static NSString * const kTokenURL = @"https://oauth2.googleapis.com/token";
         if (attempt != self->_attempt) return;
         NSString *html = data ? [[NSString alloc] initWithData:data encoding:NSUTF8StringEncoding] : nil;
         NSString *path = [VDParser baseScriptPathFromTVPage:html];
-        if (!path) { finished(error ?: VDError(1, @"Không đọc được trang YouTube TV.")); return; }
+        if (!path) { finished(error ?: VDError(1, VDL(@"Không đọc được trang YouTube TV.", @"Could not read the YouTube TV page."))); return; }
         NSString *url = [path hasPrefix:@"http"] ? path : [@"https://www.youtube.com" stringByAppendingString:path];
         [VDNet get:url userAgent:kTVAgent completion:^(NSData *js, NSInteger status, NSError *error) {
             if (attempt != self->_attempt) return;
-            if (!js) { finished(error ?: VDError(1, @"Không tải được thông tin đăng nhập.")); return; }
+            if (!js) { finished(error ?: VDError(1, VDL(@"Không tải được thông tin đăng nhập.", @"Could not load sign-in details."))); return; }
             dispatch_async(dispatch_get_global_queue(DISPATCH_QUEUE_PRIORITY_DEFAULT, 0), ^{
                 NSString *script = [[NSString alloc] initWithData:js encoding:NSUTF8StringEncoding];
                 NSArray *clients = [VDParser tvClientsFromScript:script];
@@ -102,7 +103,7 @@ static NSString * const kTokenURL = @"https://oauth2.googleapis.com/token";
 
 - (void)requestCodeWith:(NSArray *)clients index:(NSUInteger)i attempt:(NSInteger)attempt
                  onCode:(void (^)(NSString *, NSString *))onCode finished:(void (^)(NSError *))finished {
-    if (i >= [clients count]) { finished(VDError(2, @"YouTube không cấp mã đăng nhập. Hãy thử lại sau.")); return; }
+    if (i >= [clients count]) { finished(VDError(2, VDL(@"YouTube không cấp mã đăng nhập. Hãy thử lại sau.", @"YouTube did not issue a sign-in code. Please try again later."))); return; }
     NSArray *client = clients[i];
     NSDictionary *body = @{@"client_id": client[0], @"scope": kScope, @"device_id": [self deviceId], @"device_model": @"ytlr::"};
     [VDNet postJSON:body to:kCodeURL headers:@{@"User-Agent": kTVAgent} completion:^(id json, NSInteger status, NSError *error) {
@@ -125,7 +126,7 @@ static NSString * const kTokenURL = @"https://oauth2.googleapis.com/token";
      attempt:(NSInteger)attempt finished:(void (^)(NSError *))finished {
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(gap * NSEC_PER_SEC)), dispatch_get_main_queue(), ^{
         if (attempt != self->_attempt) return;
-        if ([deadline timeIntervalSinceNow] < 0) { finished(VDError(3, @"Mã đã hết hạn. Hãy lấy mã mới.")); return; }
+        if ([deadline timeIntervalSinceNow] < 0) { finished(VDError(3, VDL(@"Mã đã hết hạn. Hãy lấy mã mới.", @"The code has expired. Get a new one."))); return; }
         NSDictionary *body = @{@"client_id": client[0], @"client_secret": client[1], @"code": device,
                                @"grant_type": @"http://oauth.net/grant_type/device/1.0"};
         [VDNet postJSON:body to:kTokenURL headers:@{@"User-Agent": kTVAgent} completion:^(id json, NSInteger status, NSError *error) {
@@ -140,8 +141,8 @@ static NSString * const kTokenURL = @"https://oauth2.googleapis.com/token";
                 return;
             }
             NSString *why = [VDParser valueIn:json path:@"error"];
-            if ([why isEqual:@"access_denied"]) { finished(VDError(4, @"Bạn đã từ chối đăng nhập.")); return; }
-            if ([why isEqual:@"expired_token"]) { finished(VDError(3, @"Mã đã hết hạn. Hãy lấy mã mới.")); return; }
+            if ([why isEqual:@"access_denied"]) { finished(VDError(4, VDL(@"Bạn đã từ chối đăng nhập.", @"You declined the sign-in."))); return; }
+            if ([why isEqual:@"expired_token"]) { finished(VDError(3, VDL(@"Mã đã hết hạn. Hãy lấy mã mới.", @"The code has expired. Get a new one."))); return; }
             if (why && ![why isEqual:@"authorization_pending"] && ![why isEqual:@"slow_down"]) {
                 finished(VDError(5, [VDParser valueIn:json path:@"error_description"] ?: why));
                 return;
@@ -163,7 +164,7 @@ static NSString * const kTokenURL = @"https://oauth2.googleapis.com/token";
 - (void)expireAccessToken { [_store removeObjectForKey:@"access_token"]; }
 
 - (void)accessToken:(void (^)(NSString *, NSError *))completion {
-    if (!self.signedIn) { completion(nil, VDError(401, @"Bạn chưa đăng nhập.")); return; }
+    if (!self.signedIn) { completion(nil, VDError(401, VDL(@"Bạn chưa đăng nhập.", @"You are not signed in."))); return; }
     if (_store[@"access_token"] && [_store[@"expires"] timeIntervalSinceNow] > 0) { completion(_store[@"access_token"], nil); return; }
     if (_waiting) { [_waiting addObject:[completion copy]]; return; }
     _waiting = [NSMutableArray arrayWithObject:[completion copy]];
@@ -175,15 +176,15 @@ static NSString * const kTokenURL = @"https://oauth2.googleapis.com/token";
         self->_waiting = nil;
         NSString *token = nil;
         if (store != self->_store) {
-            error = VDError(401, @"Bạn chưa đăng nhập.");   // đã đăng xuất trong lúc chờ
+            error = VDError(401, VDL(@"Bạn chưa đăng nhập.", @"You are not signed in."));   // đã đăng xuất trong lúc chờ
         } else if ((token = [VDParser valueIn:json path:@"access_token"])) {
             [self keepAccess:json];
             error = nil;
         } else if ([[VDParser valueIn:json path:@"error"] isEqual:@"invalid_grant"]) {
             [self clear];
-            error = VDError(401, @"Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.");
+            error = VDError(401, VDL(@"Phiên đăng nhập đã hết hạn. Hãy đăng nhập lại.", @"Your session has expired. Please sign in again."));
         } else if (!error) {
-            error = VDError(status, @"Không làm mới được phiên đăng nhập.");
+            error = VDError(status, VDL(@"Không làm mới được phiên đăng nhập.", @"Could not refresh your session."));
         }
         for (void (^block)(NSString *, NSError *) in waiting) block(token, error);
     }];

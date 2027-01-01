@@ -45,7 +45,7 @@
     _wait.hidesWhenStopped = YES;
     _wait.userInteractionEnabled = NO;
     [_stage addSubview:_wait];
-    _retry = [VDTheme buttonWithTitle:@"Thử lại" target:[VDPlayer shared] action:@selector(retry)];
+    _retry = [VDTheme buttonWithTitle:VDL(@"Thử lại", @"Try again") target:[VDPlayer shared] action:@selector(retry)];
     _retry.hidden = YES;
     [_stage addSubview:_retry];
     UIPanGestureRecognizer *pan = [[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)];
@@ -154,7 +154,7 @@
     [self.table setContentOffset:CGPointZero animated:NO];
     VDVideo *shown = _video;
     NSString *videoId = _video.videoId;
-    self.emptyText = @"Không có video liên quan.";
+    self.emptyText = VDL(@"Không có video liên quan.", @"No related videos.");
     self.source = ^(NSString *next, VDListBlock done) {
         // Chỉ lấy một trang: token kế tiếp ở đây có thể thuộc phần bình luận.
         [VDAPI related:videoId completion:^(NSArray *v, NSString *n, NSError *e) {

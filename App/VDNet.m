@@ -1,10 +1,11 @@
 #import "VDNet.h"
+#import "VDSettings.h"
 #import <UIKit/UIKit.h>
 
 NSString * const VDErrorDomain = @"ViDi";
 
 NSError *VDError(NSInteger code, NSString *message) {
-    return [NSError errorWithDomain:VDErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: message ?: @"Lỗi không xác định"}];
+    return [NSError errorWithDomain:VDErrorDomain code:code userInfo:@{NSLocalizedDescriptionKey: message ?: VDL(@"Lỗi không xác định", @"Unknown error")}];
 }
 
 static NSInteger gActive;
@@ -66,7 +67,7 @@ static NSInteger gActive;
     [self send:r transform:^id(NSData *data) {
         return [NSJSONSerialization JSONObjectWithData:data options:0 error:NULL];
     } completion:^(id json, NSInteger status, NSError *error) {
-        if (!json && !error) error = VDError(status, [NSString stringWithFormat:@"Máy chủ trả về dữ liệu lạ (HTTP %d).", (int)status]);
+        if (!json && !error) error = VDError(status, [NSString stringWithFormat:VDL(@"Máy chủ trả về dữ liệu lạ (HTTP %d).", @"The server returned unexpected data (HTTP %d)."), (int)status]);
         completion(json, status, error);
     }];
 }

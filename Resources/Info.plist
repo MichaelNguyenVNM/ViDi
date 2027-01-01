@@ -3,6 +3,7 @@
 <plist version="1.0">
 <dict>
 	<key>CFBundleDevelopmentRegion</key><string>vi</string>
+	<key>CFBundleLocalizations</key><array><string>vi</string><string>en</string></array>
 	<key>CFBundleDisplayName</key><string>ViDi</string>
 	<key>CFBundleExecutable</key><string>ViDi</string>
 	<key>CFBundleIdentifier</key><string>com.vidi.app</string>

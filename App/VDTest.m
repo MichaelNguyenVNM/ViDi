@@ -169,6 +169,7 @@ static void FakeDrag(id target, CGPoint move, CGPoint speed) {
             [sound seekToTime:CMTimeSubtract(sound.currentItem.duration, CMTimeMakeWithSeconds(4, 600))];
         }
         else if ([cmd isEqualToString:@"lower"]) { [player performSelector:@selector(lower)]; [player setValue:@0 forKey:@"_upAfter"]; }
+        else if ([cmd hasPrefix:@"lang "]) [VDSettings setLanguage:[[cmd substringFromIndex:5] integerValue]];
         else if ([cmd hasPrefix:@"bg "]) [VDSettings setBackground:[[cmd substringFromIndex:3] boolValue]];
         else if ([cmd hasPrefix:@"chip "]) {
             UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];

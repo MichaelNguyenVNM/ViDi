@@ -23,6 +23,20 @@ NSString * const VDThemeDidChangeNotification = @"VDThemeDidChange";
     return cores >= 2;
 }
 
++ (NSInteger)language { return MAX(0, MIN(2, [[self store] integerForKey:@"language"])); }
++ (void)setLanguage:(NSInteger)language {
+    if (language == [self language]) return;
+    [[self store] setInteger:language forKey:@"language"];
+    [[NSNotificationCenter defaultCenter] postNotificationName:VDThemeDidChangeNotification object:nil];    // dựng lại giao diện
+}
+// Theo máy: máy tiếng Việt thì tiếng Việt, mọi ngôn ngữ khác thì tiếng Anh.
++ (BOOL)english {
+    NSInteger l = [self language];
+    if (l) return l == 2;
+    NSArray *langs = [NSLocale preferredLanguages];
+    return ![langs count] || ![langs[0] hasPrefix:@"vi"];
+}
+
 + (BOOL)light { return [[self store] boolForKey:@"light"]; }
 + (void)setLight:(BOOL)on {
     if (on == [self light]) return;

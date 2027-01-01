@@ -259,7 +259,7 @@ static const CGFloat kFace = 34, kText = 76;
         [self->_refresh endRefreshing];
         if (error) {
             self->_next = nil;
-            if (![self->_videos count]) self->_message.text = [NSString stringWithFormat:@"%@\n\nKéo xuống để thử lại.", error.localizedDescription];
+            if (![self->_videos count]) self->_message.text = [NSString stringWithFormat:VDL(@"%@\n\nKéo xuống để thử lại.", @"%@\n\nPull down to try again."), error.localizedDescription];
             return;
         }
         if (!next) [self->_videos removeAllObjects];
@@ -269,7 +269,7 @@ static const CGFloat kFace = 34, kText = 76;
         // Trang không có gì mới thì dừng, tránh tải vòng lặp vô tận.
         self->_next = [self->_videos count] > before ? token : nil;
         [self->_table reloadData];
-        self->_message.text = [self->_videos count] ? nil : (self.emptyText ?: @"Không có video nào.");
+        self->_message.text = [self->_videos count] ? nil : (self.emptyText ?: VDL(@"Không có video nào.", @"No videos."));
     });
 }
 
@@ -354,7 +354,7 @@ static const CGFloat kFace = 34, kText = 76;
     self.navigationItem.leftBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:logo];
     UIButton *find = [UIButton buttonWithType:UIButtonTypeCustom];
     find.frame = CGRectMake(0, 0, 44, 44);
-    find.accessibilityLabel = @"Tìm kiếm";
+    find.accessibilityLabel = VDL(@"Tìm kiếm", @"Search");
     [find setImage:[VDTheme icon:@"tab-search"] forState:UIControlStateNormal];
     [find addTarget:self action:@selector(goSearch) forControlEvents:UIControlEventTouchUpInside];
     self.navigationItem.rightBarButtonItem = [[UIBarButtonItem alloc] initWithCustomView:find];
@@ -370,10 +370,10 @@ static const CGFloat kFace = 34, kText = 76;
 - (void)dealloc { [[NSNotificationCenter defaultCenter] removeObserver:self]; }
 
 - (void)rebuild {
-    NSMutableArray *t = [@[@[@"Âm nhạc", @"nhạc mới"], @[@"Tin tức", @"tin tức hôm nay"], @[@"Bóng đá", @"highlight bóng đá"],
-                           @[@"Trò chơi", @"gameplay"], @[@"Hài", @"hài mới"], @[@"Công nghệ", @"đánh giá công nghệ"],
-                           @[@"Nấu ăn", @"nấu ăn ngon"], @[@"Máy cũ", @"iOS 6 iPhone cũ"]] mutableCopy];
-    if ([VDAuth shared].signedIn) [t insertObject:@[@"Đề xuất", @""] atIndex:0];
+    NSMutableArray *t = [@[@[VDL(@"Âm nhạc", @"Music"), VDL(@"nhạc mới", @"new music")], @[VDL(@"Tin tức", @"News"), VDL(@"tin tức hôm nay", @"news today")], @[VDL(@"Bóng đá", @"Football"), VDL(@"highlight bóng đá", @"football highlights")],
+                           @[VDL(@"Trò chơi", @"Gaming"), @"gameplay"], @[VDL(@"Hài", @"Comedy"), VDL(@"hài mới", @"comedy")], @[VDL(@"Công nghệ", @"Tech"), VDL(@"đánh giá công nghệ", @"tech review")],
+                           @[VDL(@"Nấu ăn", @"Cooking"), VDL(@"nấu ăn ngon", @"cooking")], @[VDL(@"Máy cũ", @"Old devices"), VDL(@"iOS 6 iPhone cũ", @"old iPhone iOS 6")]] mutableCopy];
+    if ([VDAuth shared].signedIn) [t insertObject:@[VDL(@"Đề xuất", @"For you"), @""] atIndex:0];
     _topics = t;
     _selected = 0;
     [self drawChips];
@@ -484,12 +484,12 @@ static NSString *VideoIdInLink(NSString *text) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Tìm kiếm";
+    self.title = VDL(@"Tìm kiếm", @"Search");
     _bar = [[UISearchBar alloc] initWithFrame:CGRectMake(0, 0, self.view.bounds.size.width, 44)];
     _bar.autoresizingMask = UIViewAutoresizingFlexibleWidth;
     _bar.barStyle = [VDSettings light] ? UIBarStyleDefault : UIBarStyleBlack;
     _bar.tintColor = [VDTheme panel];
-    _bar.placeholder = @"Tìm video hoặc dán liên kết";
+    _bar.placeholder = VDL(@"Tìm video hoặc dán liên kết", @"Search or paste a link");
     _bar.autocorrectionType = UITextAutocorrectionTypeNo;
     _bar.delegate = self;
     [self.view addSubview:_bar];
@@ -497,7 +497,7 @@ static NSString *VideoIdInLink(NSString *text) {
     f.origin.y = 44;
     f.size.height -= 44;
     self.table.frame = f;
-    [self clearWithMessage:@"Nhập từ khoá để bắt đầu."];
+    [self clearWithMessage:VDL(@"Nhập từ khoá để bắt đầu.", @"Type something to start.")];
 
     _hints = [[VDHintTable alloc] initWithFrame:f];
     _hints.autoresizingMask = self.table.autoresizingMask;
@@ -562,7 +562,7 @@ static NSString *VideoIdInLink(NSString *text) {
         return;
     }
     self.source = ^(NSString *next, VDListBlock done) { [VDAPI search:query next:next completion:done]; };
-    self.emptyText = [NSString stringWithFormat:@"Không tìm thấy video nào cho “%@”.", query];
+    self.emptyText = [NSString stringWithFormat:VDL(@"Không tìm thấy video nào cho “%@”.", @"No videos found for “%@”."), query];
     [self reload];
 }
 
@@ -594,7 +594,7 @@ static NSString *VideoIdInLink(NSString *text) {
 - (void)authChanged {
     if (![VDAuth shared].signedIn) {
         self.source = nil;
-        [self clearWithMessage:@"Hãy đăng nhập ở tab Tài khoản để xem mục này."];
+        [self clearWithMessage:VDL(@"Hãy đăng nhập ở tab Tài khoản để xem mục này.", @"Sign in on the Account tab to see this.")];
         return;
     }
     NSString *browseId = _browseId;

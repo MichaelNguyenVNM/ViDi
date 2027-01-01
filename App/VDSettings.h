@@ -4,8 +4,13 @@ extern NSString * const VDThemeDidChangeNotification;
 
 typedef NS_ENUM(NSInteger, VDCorner) { VDCornerBottomRight, VDCornerBottomLeft, VDCornerTopRight, VDCornerTopLeft };
 
+// Mọi chữ hiển thị viết đủ hai thứ tiếng ngay tại chỗ dùng: VDL(tiếng Việt, tiếng Anh).
+#define VDL(vi, en) ([VDSettings english] ? (en) : (vi))
+
 // Các tuỳ chọn của người dùng, lưu trong NSUserDefaults.
 @interface VDSettings : NSObject
++ (NSInteger)language;   + (void)setLanguage:(NSInteger)language;   // 0 theo máy, 1 tiếng Việt, 2 tiếng Anh
++ (BOOL)english;
 + (BOOL)light;           + (void)setLight:(BOOL)on;
 + (BOOL)autoplay;        + (void)setAutoplay:(BOOL)on;
 + (BOOL)keepSharp;       + (void)setKeepSharp:(BOOL)on;       // không để iOS hạ theo cỡ khung hình

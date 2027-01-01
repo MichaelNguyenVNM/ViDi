@@ -16,7 +16,7 @@
 }
 
 - (id)init {
-    if ((self = [super initWithStyle:UITableViewStyleGrouped])) self.title = @"Tài khoản";
+    if ((self = [super initWithStyle:UITableViewStyleGrouped])) self.title = VDL(@"Tài khoản", @"Account");
     return self;
 }
 
@@ -47,48 +47,50 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
     BOOL signedIn = [VDAuth shared].signedIn;
     NSArray *account;
     if (signedIn) {
-        account = @[@{@"title": @"Lịch sử xem", @"tap": [^{
-            [weak.navigationController pushViewController:[[VDPersonalController alloc] initWithTitle:@"Lịch sử xem" browseId:@"FEhistory"] animated:YES];
-        } copy]}, @{@"title": @"Đăng xuất", @"destructive": @YES, @"choices": @[@"Đăng xuất"], @"pick": [^(NSInteger i) { [[VDAuth shared] signOut]; } copy]}];
+        account = @[@{@"title": VDL(@"Lịch sử xem", @"Watch history"), @"tap": [^{
+            [weak.navigationController pushViewController:[[VDPersonalController alloc] initWithTitle:VDL(@"Lịch sử xem", @"Watch history") browseId:@"FEhistory"] animated:YES];
+        } copy]}, @{@"title": VDL(@"Đăng xuất", @"Sign out"), @"destructive": @YES, @"choices": @[VDL(@"Đăng xuất", @"Sign out")], @"pick": [^(NSInteger i) { [[VDAuth shared] signOut]; } copy]}];
     } else {
-        account = @[@{@"title": @"Đăng nhập bằng mã", @"tap": [^{
+        account = @[@{@"title": VDL(@"Đăng nhập bằng mã", @"Sign in with a code"), @"tap": [^{
             [weak.navigationController pushViewController:[[VDCodeController alloc] init] animated:YES];
         } copy]}];
     }
-    NSString *accountNote = !signedIn ? @"Không cần đăng nhập để tìm và xem video." :
-        [VDAuth shared].persisted ? @"" : @"Máy không cho lưu phiên đăng nhập, bạn sẽ phải đăng nhập lại khi mở app lần sau.";
+    NSString *accountNote = !signedIn ? VDL(@"Không cần đăng nhập để tìm và xem video.", @"You can search and watch without signing in.") :
+        [VDAuth shared].persisted ? @"" : VDL(@"Máy không cho lưu phiên đăng nhập, bạn sẽ phải đăng nhập lại khi mở app lần sau.", @"This device could not save your session. You will need to sign in again next time.");
 
     NSArray *heights = @[@240, @360, @480, @720, @1080], *names = @[@"240p", @"360p", @"480p", @"720p", @"1080p"];
     NSArray *playback = @[
-        Choice(@"Chất lượng tối đa", names, [heights indexOfObject:@([VDSettings maxHeight])], ^(NSInteger i) { [VDSettings setMaxHeight:[heights[i] integerValue]]; }),
-        Toggle(@"Luôn giữ nét nhất", [VDSettings keepSharp], ^(BOOL on) { [VDSettings setKeepSharp:on]; }),
-        Toggle(@"Tự phát video tiếp theo", [VDSettings autoplay], ^(BOOL on) { [VDSettings setAutoplay:on]; }),
-        Toggle(@"Phát tiếng ở nền", [VDSettings background], ^(BOOL on) { [VDSettings setBackground:on]; })];
+        Choice(VDL(@"Chất lượng tối đa", @"Maximum quality"), names, [heights indexOfObject:@([VDSettings maxHeight])], ^(NSInteger i) { [VDSettings setMaxHeight:[heights[i] integerValue]]; }),
+        Toggle(VDL(@"Luôn giữ nét nhất", @"Keep it sharp"), [VDSettings keepSharp], ^(BOOL on) { [VDSettings setKeepSharp:on]; }),
+        Toggle(VDL(@"Tự phát video tiếp theo", @"Autoplay next"), [VDSettings autoplay], ^(BOOL on) { [VDSettings setAutoplay:on]; }),
+        Toggle(VDL(@"Phát tiếng ở nền", @"Background audio"), [VDSettings background], ^(BOOL on) { [VDSettings setBackground:on]; })];
 
-    NSMutableArray *mini = [@[Toggle(@"Thu nhỏ khi lùi ra", [VDSettings mini], ^(BOOL on) {
+    NSMutableArray *mini = [@[Toggle(VDL(@"Thu nhỏ khi lùi ra", @"Shrink on going back"), [VDSettings mini], ^(BOOL on) {
         [VDSettings setMini:on];
         // Đợi công tắc chạy xong hiệu ứng rồi mới hiện hoặc ẩn các hàng bên dưới.
         dispatch_after(dispatch_time(DISPATCH_TIME_NOW, NSEC_PER_SEC / 3), dispatch_get_main_queue(), ^{ [weak rebuild]; });
     })] mutableCopy];
     if ([VDSettings mini]) {
-        [mini addObject:Choice(@"Vị trí", @[@"Dưới, bên phải", @"Dưới, bên trái", @"Trên, bên phải", @"Trên, bên trái"], [VDSettings corner], ^(NSInteger i) {
+        [mini addObject:Choice(VDL(@"Vị trí", @"Position"), @[VDL(@"Dưới, bên phải", @"Bottom right"), VDL(@"Dưới, bên trái", @"Bottom left"), VDL(@"Trên, bên phải", @"Top right"), VDL(@"Trên, bên trái", @"Top left")], [VDSettings corner], ^(NSInteger i) {
             [VDSettings setCorner:i];
             [[VDMiniPlayer shared] refresh];
         })];
-        [mini addObject:Choice(@"Kích thước", @[@"Nhỏ", @"Vừa", @"Lớn"], [VDSettings miniSize], ^(NSInteger i) {
+        [mini addObject:Choice(VDL(@"Kích thước", @"Size"), @[VDL(@"Nhỏ", @"Small"), VDL(@"Vừa", @"Medium"), VDL(@"Lớn", @"Large")], [VDSettings miniSize], ^(NSInteger i) {
             [VDSettings setMiniSize:i];
             [[VDMiniPlayer shared] refresh];
         })];
     }
     NSString *version = [[NSBundle mainBundle] objectForInfoDictionaryKey:@"CFBundleShortVersionString"];
     _sections = @[
-        @[@"Tài khoản", accountNote, account],
-        @[@"Giao diện", @"", @[Choice(@"Màu nền", @[@"Tối", @"Sáng"], [VDSettings light], ^(NSInteger i) { [VDSettings setLight:i == 1]; })]],
-        @[@"Phát video", @"Giữ nét nhất: app tự hạ khi mạng chậm và tự nâng khi mạng khoẻ, nhưng tốn dữ liệu hơn. Áp dụng từ video kế tiếp.", playback],
-        @[@"Tìm kiếm", @"Khi bật, chữ bạn đang gõ được gửi tới Google để lấy gợi ý.",
-          @[Toggle(@"Gợi ý khi gõ", [VDSettings hints], ^(BOOL on) { [VDSettings setHints:on]; })]],
-        @[@"Trình phát thu nhỏ", [VDSettings mini] ? @"" : @"Đang tắt: lùi ra khỏi video thì video dừng.", mini],
-        @[@"Thông tin", @"", @[@{@"title": @"Phiên bản", @"value": version ?: @""}]]];
+        @[VDL(@"Tài khoản", @"Account"), accountNote, account],
+        @[VDL(@"Giao diện", @"Appearance"), @"", @[
+            Choice(VDL(@"Ngôn ngữ", @"Language"), @[VDL(@"Tự động", @"Automatic"), @"Tiếng Việt", @"English"], [VDSettings language], ^(NSInteger i) { [VDSettings setLanguage:i]; }),
+            Choice(VDL(@"Màu nền", @"Theme"), @[VDL(@"Tối", @"Dark"), VDL(@"Sáng", @"Light")], [VDSettings light], ^(NSInteger i) { [VDSettings setLight:i == 1]; })]],
+        @[VDL(@"Phát video", @"Playback"), VDL(@"Giữ nét nhất: app tự hạ khi mạng chậm và tự nâng khi mạng khoẻ, nhưng tốn dữ liệu hơn. Áp dụng từ video kế tiếp.", @"Keep it sharp: quality drops only when the network is slow and rises again when it recovers. Uses more data. Applies from the next video."), playback],
+        @[VDL(@"Tìm kiếm", @"Search"), VDL(@"Khi bật, chữ bạn đang gõ được gửi tới Google để lấy gợi ý.", @"When on, what you type is sent to Google to get suggestions."),
+          @[Toggle(VDL(@"Gợi ý khi gõ", @"Suggestions"), [VDSettings hints], ^(BOOL on) { [VDSettings setHints:on]; })]],
+        @[VDL(@"Trình phát thu nhỏ", @"Mini player"), [VDSettings mini] ? @"" : VDL(@"Đang tắt: lùi ra khỏi video thì video dừng.", @"Off: leaving a video stops it."), mini],
+        @[VDL(@"Thông tin", @"About"), @"", @[@{@"title": VDL(@"Phiên bản", @"Version"), @"value": version ?: @""}]]];
     [self.tableView reloadData];
     // Chừa chỗ để cuộn được các hàng cuối ra khỏi khung phát thu nhỏ.
     VDMiniPlayer *player = [VDMiniPlayer shared];
@@ -115,9 +117,13 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
     return box;
 }
 - (UIView *)tableView:(UITableView *)t viewForHeaderInSection:(NSInteger)s { return [self labelWith:_sections[s][0] bold:YES height:36]; }
-- (UIView *)tableView:(UITableView *)t viewForFooterInSection:(NSInteger)s { return [self labelWith:_sections[s][1] bold:NO height:40]; }
+- (UIView *)tableView:(UITableView *)t viewForFooterInSection:(NSInteger)s { return [self labelWith:_sections[s][1] bold:NO height:[self tableView:t heightForFooterInSection:s]]; }
 - (CGFloat)tableView:(UITableView *)t heightForHeaderInSection:(NSInteger)s { return 36; }
-- (CGFloat)tableView:(UITableView *)t heightForFooterInSection:(NSInteger)s { return [_sections[s][1] length] ? 40 : 6; }
+- (CGFloat)tableView:(UITableView *)t heightForFooterInSection:(NSInteger)s {
+    if (![_sections[s][1] length]) return 6;
+    CGFloat x = UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad ? 54 : 20;
+    return MAX(40, [_sections[s][1] sizeWithFont:[UIFont systemFontOfSize:13] constrainedToSize:CGSizeMake(t.bounds.size.width - 2 * x, 200)].height + 10);
+}
 
 - (UITableViewCell *)tableView:(UITableView *)t cellForRowAtIndexPath:(NSIndexPath *)p {
     NSDictionary *row = [self rowAt:p];
@@ -156,10 +162,10 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
     BOOL destructive = [row[@"destructive"] boolValue];
     UIActionSheet *s = [[UIActionSheet alloc] init];
     s.delegate = self;
-    s.title = destructive ? @"Đăng xuất khỏi máy này?" : row[@"title"];
+    s.title = destructive ? VDL(@"Đăng xuất khỏi máy này?", @"Sign out of this device?") : row[@"title"];
     for (NSString *choice in row[@"choices"]) [s addButtonWithTitle:choice];
     if (destructive) s.destructiveButtonIndex = 0;
-    s.cancelButtonIndex = [s addButtonWithTitle:@"Huỷ"];
+    s.cancelButtonIndex = [s addButtonWithTitle:VDL(@"Huỷ", @"Cancel")];
     _pick = row[@"pick"];
     if (UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad) [s showFromRect:[t rectForRowAtIndexPath:p] inView:t animated:YES];
     else [s showFromTabBar:self.tabBarController.tabBar];
@@ -195,11 +201,11 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
 
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.title = @"Đăng nhập";
+    self.title = VDL(@"Đăng nhập", @"Sign in");
     if ([self respondsToSelector:NSSelectorFromString(@"setEdgesForExtendedLayout:")]) [self setValue:@0 forKey:@"edgesForExtendedLayout"];
     self.view.backgroundColor = [VDTheme background];
     _hint = [self label:15 bold:NO color:[VDTheme dimText]];
-    _hint.text = @"Trên điện thoại khác hoặc máy tính, mở trang này:";
+    _hint.text = VDL(@"Trên điện thoại khác hoặc máy tính, mở trang này:", @"On another phone or a computer, open this page:");
     _url = [self label:20 bold:YES color:[VDTheme text]];
     _code = [self label:38 bold:YES color:[VDTheme accent]];
     _code.numberOfLines = 1;
@@ -208,7 +214,7 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
     _wait = [[UIActivityIndicatorView alloc] initWithActivityIndicatorStyle:UIActivityIndicatorViewStyleWhite];
     _wait.color = [VDTheme accent];
     [self.view addSubview:_wait];
-    _again = [VDTheme buttonWithTitle:@"Lấy mã mới" target:self action:@selector(start)];
+    _again = [VDTheme buttonWithTitle:VDL(@"Lấy mã mới", @"Get a new code") target:self action:@selector(start)];
     [self.view addSubview:_again];
     [self start];
 }
@@ -228,7 +234,7 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
     _again.hidden = YES;
     _url.text = nil;
     _code.text = nil;
-    _state.text = @"Đang lấy mã…";
+    _state.text = VDL(@"Đang lấy mã…", @"Getting a code…");
     [_wait startAnimating];
     __weak VDCodeController *weak = self;
     [[VDAuth shared] beginWithCode:^(NSString *code, NSString *url) {
@@ -242,7 +248,7 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
     for (NSString *prefix in @[@"https://", @"www."]) if ([url hasPrefix:prefix]) url = [url substringFromIndex:[prefix length]];
     _url.text = url;
     _code.text = code;
-    _state.text = @"Nhập mã trên rồi chọn tài khoản.\nMàn hình này tự chuyển khi bạn xong.";
+    _state.text = VDL(@"Nhập mã trên rồi chọn tài khoản.\nMàn hình này tự chuyển khi bạn xong.", @"Enter the code above, then pick an account.\nThis screen moves on when you are done.");
     [UIApplication sharedApplication].idleTimerDisabled = YES;
 }
 

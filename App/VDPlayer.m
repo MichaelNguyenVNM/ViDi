@@ -146,7 +146,7 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
         AVPlayerItem *item = self->_sound.currentItem;
         if (item.status == AVPlayerItemStatusFailed) {
             [VDAPI forget:self->_video.videoId];
-            [self fail:[NSString stringWithFormat:@"Không phát tiếp được tiếng ở nền.\n%@", item.error.localizedDescription ?: @""]];
+            [self fail:[NSString stringWithFormat:VDL(@"Không phát tiếp được tiếng ở nền.\n%@", @"Background audio could not continue.\n%@"), item.error.localizedDescription ?: @""]];
         } else if (item.status == AVPlayerItemStatusReadyToPlay) {
             self->_loading = NO;
             if (self->_soundStart > 0) [self->_sound seekToTime:CMTimeMakeWithSeconds(self->_soundStart, 600)];
@@ -263,12 +263,12 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
 // Thưa dần: 30, 60 rồi 120 giây, sau đó để người xem tự bấm. Hỏi dồn dập chỉ làm YouTube chặn lâu hơn.
 - (void)waitThenRetry:(NSString *)why {
     if (_waits >= 3) {
-        [self fail:[why stringByAppendingString:@"\n\nĐã thử lại 3 lần chưa được. Hãy đợi lâu hơn rồi bấm Thử lại, hoặc xem bằng trang YouTube."]];
+        [self fail:[why stringByAppendingString:VDL(@"\n\nĐã thử lại 3 lần chưa được. Hãy đợi lâu hơn rồi bấm Thử lại, hoặc xem bằng trang YouTube.", @"\n\nThree retries did not help. Wait longer and tap Try again, or watch on the YouTube site.")]];
         return;
     }
     int seconds = 30 << _waits;
     _waits++;
-    [self fail:[why stringByAppendingFormat:@"\n\nThường chỉ bị chặn tạm thời.\nViDi tự thử lại sau %d giây (lần %d/3).", seconds, (int)_waits]];
+    [self fail:[why stringByAppendingFormat:VDL(@"\n\nThường chỉ bị chặn tạm thời.\nViDi tự thử lại sau %d giây (lần %d/3).", @"\n\nThis is usually temporary.\nViDi will try again in %d seconds (%d/3)."), seconds, (int)_waits]];
     [self performSelector:@selector(retryAfterWait) withObject:nil afterDelay:seconds];
 }
 
@@ -312,7 +312,7 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
         NSNumberFormatter *f = [[NSNumberFormatter alloc] init];
         f.numberStyle = NSNumberFormatterDecimalStyle;
         NSMutableArray *info = [NSMutableArray array];
-        if (stream.views > 0) [info addObject:[NSString stringWithFormat:@"%@ lượt xem", [f stringFromNumber:@(stream.views)]]];
+        if (stream.views > 0) [info addObject:[NSString stringWithFormat:VDL(@"%@ lượt xem", @"%@ views"), [f stringFromNumber:@(stream.views)]]];
         if ([stream.details length]) [info addObject:stream.details];
         video.meta = [info componentsJoinedByString:@"\n"];
         [self play:stream];
@@ -398,7 +398,7 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
     if ([_levels count] < 2) _levels = nil;
     _level = _speed > 0 ? [self levelFor:_speed margin:1.2] : 0;
     _upAfter = _lowered = 0;
-    if (![self serveVideo]) { [self fail:@"Không mở được máy chủ phát cục bộ."]; return; }
+    if (![self serveVideo]) { [self fail:VDL(@"Không mở được máy chủ phát cục bộ.", @"Could not start the local playback server.")]; return; }
     if (_away && [VDSettings background] && [VDPlaylist audioOnly:_playlist]) [self playSoundFrom:-1];
     else [self loadFrom:-1 play:YES];     // -1: từ đầu
     [self changed];
@@ -495,7 +495,7 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
     NSString *detail = [[_movie.errorLog.events lastObject] errorComment] ?: error.localizedDescription;
     NSLog(@"ViDi: lỗi phát %@ | %@", error, detail);
     if (_movie.fullscreen) [_movie setFullscreen:NO animated:NO];
-    [self fail:[NSString stringWithFormat:@"Không phát được video.\n%@\nThử giảm chất lượng ở tab Tài khoản.", detail ?: @""]];
+    [self fail:[NSString stringWithFormat:VDL(@"Không phát được video.\n%@\nThử giảm chất lượng ở tab Tài khoản.", @"Could not play this video.\n%@\nTry a lower quality on the Account tab."), detail ?: @""]];
 }
 
 // Trình phát tự đổi chất lượng theo mạng. Nhật ký truy cập cho biết bản đang tải; naturalSize

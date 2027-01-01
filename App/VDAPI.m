@@ -19,8 +19,7 @@ static NSString * const kTVAgent = @"Mozilla/5.0 (ChromiumStylePlatform) Cobalt/
 
 + (NSDictionary *)contextWith:(NSDictionary *)client {
     NSMutableDictionary *c = [client mutableCopy];
-    NSArray *langs = [NSLocale preferredLanguages];
-    c[@"hl"] = [langs count] ? langs[0] : @"vi";
+    c[@"hl"] = VDL(@"vi", @"en");       // ngôn ngữ của số lượt xem, ngày đăng và lời báo lỗi
     c[@"gl"] = [[NSLocale currentLocale] objectForKey:NSLocaleCountryCode] ?: @"VN";
     return @{@"client": c};
 }
@@ -31,7 +30,7 @@ static NSString * const kTVAgent = @"Mozilla/5.0 (ChromiumStylePlatform) Cobalt/
     NSString *url = [NSString stringWithFormat:@"%@%@?prettyPrint=false", kBase, endpoint];
     [VDNet postJSON:body to:url headers:headers completion:^(id json, NSInteger status, NSError *error) {
         if (!error && status >= 400)
-            error = VDError(status, [VDParser valueIn:json path:@"error.message"] ?: [NSString stringWithFormat:@"YouTube báo lỗi HTTP %d.", (int)status]);
+            error = VDError(status, [VDParser valueIn:json path:@"error.message"] ?: [NSString stringWithFormat:VDL(@"YouTube báo lỗi HTTP %d.", @"YouTube returned HTTP error %d."), (int)status]);
         completion(json, status, error);
     }];
 }
@@ -56,7 +55,7 @@ static NSString * const kTVAgent = @"Mozilla/5.0 (ChromiumStylePlatform) Cobalt/
     NSString *q = CFBridgingRelease(CFURLCreateStringByAddingPercentEscapes(NULL, (__bridge CFStringRef)text, NULL,
                                                                             CFSTR("!*'();:@&=+$,/?%#[]"), kCFStringEncodingUTF8));
     NSMutableURLRequest *r = [NSMutableURLRequest requestWithURL:[NSURL URLWithString:[@"https://suggestqueries.google.com/complete/search"
-        "?client=firefox&ds=yt&hl=vi&gl=VN&ie=utf-8&oe=utf-8&q=" stringByAppendingString:q ?: @""]]
+        "?client=firefox&ds=yt&gl=VN&ie=utf-8&oe=utf-8" stringByAppendingFormat:@"&hl=%@&q=%@", VDL(@"vi", @"en"), q ?: @""]]
         cachePolicy:NSURLRequestUseProtocolCachePolicy timeoutInterval:8];
     r.HTTPShouldHandleCookies = NO;
     [VDNet send:r completion:^(NSData *data, NSInteger status, NSError *error) {
@@ -91,7 +90,7 @@ static NSString * const kTVAgent = @"Mozilla/5.0 (ChromiumStylePlatform) Cobalt/
                 [self personal:browseId next:next retry:NO completion:completion];
                 return;
             }
-            if (status == 401) error = VDError(401, @"YouTube từ chối phiên đăng nhập. Hãy đăng xuất rồi đăng nhập lại.");
+            if (status == 401) error = VDError(401, VDL(@"YouTube từ chối phiên đăng nhập. Hãy đăng xuất rồi đăng nhập lại.", @"YouTube rejected this session. Please sign out and sign in again."));
             [self deliver:json error:error to:completion];
         }];
     }];
@@ -160,18 +159,20 @@ int VDStreamCalls;
             NSString *why = [VDParser valueIn:json path:@"playabilityStatus.reason"];
             BOOL login = [[VDParser valueIn:json path:@"playabilityStatus.status"] isEqual:@"LOGIN_REQUIRED"];
             if (login && why && [why rangeOfString:@"bot" options:NSCaseInsensitiveSearch].location != NSNotFound) {
-                completion(nil, VDError(VDErrorRobot, [NSString stringWithFormat:@"YouTube đang hỏi:\n“%@”", why]));
+                completion(nil, VDError(VDErrorRobot, [NSString stringWithFormat:VDL(@"YouTube đang hỏi:\n“%@”", @"YouTube is asking:\n“%@”"), why]));
                 return;
             }
             if (login)
-                why = [NSString stringWithFormat:@"YouTube không cho xem ẩn danh video này:\n“%@”\n\nViDi luôn phát ẩn danh, kể cả khi đã đăng nhập. "
-                       "Hãy xem video này trong app hoặc trang YouTube.", why ?: @"Cần đăng nhập"];
+                why = [NSString stringWithFormat:VDL(
+                       @"YouTube không cho xem ẩn danh video này:\n“%@”\n\nViDi luôn phát ẩn danh, kể cả khi đã đăng nhập. Hãy xem video này trong app hoặc trang YouTube.",
+                       @"YouTube does not allow this video anonymously:\n“%@”\n\nViDi always plays anonymously, even when you are signed in. Watch this one in the YouTube app or site."), why ?: VDL(@"Cần đăng nhập", @"Sign-in required")];
             if ([[VDParser valueIn:json path:@"playabilityStatus.status"] isEqual:@"UNPLAYABLE"]) {
-                completion(nil, VDError(VDErrorNoStream, [NSString stringWithFormat:@"YouTube không cấp luồng phát của video này cho ViDi:\n“%@”\n\n"
-                    "Thường gặp ở video dành cho trẻ em: chỉ xem được trong app và trang web YouTube.", why ?: @"Không phát được"]));
+                completion(nil, VDError(VDErrorNoStream, [NSString stringWithFormat:VDL(
+                    @"YouTube không cấp luồng phát của video này cho ViDi:\n“%@”\n\nThường gặp ở video dành cho trẻ em: chỉ xem được trong app và trang web YouTube.",
+                    @"YouTube does not give ViDi a stream for this video:\n“%@”\n\nCommon with videos made for kids: they only play in the YouTube app and site."), why ?: VDL(@"Không phát được", @"Playback failed")]));
                 return;
             }
-            completion(nil, VDError(10, why ?: @"Video này không có luồng mà máy cũ phát được."));
+            completion(nil, VDError(10, why ?: VDL(@"Video này không có luồng mà máy cũ phát được.", @"This video has no stream that older devices can play.")));
             return;
         }
         VDStream *s = [[VDStream alloc] init];
@@ -185,7 +186,7 @@ int VDStreamCalls;
                 [self remember:s from:manifest videoId:videoId];
                 completion(s, nil);
             }
-            else completion(nil, error ?: VDError(11, @"Không đọc được danh sách phát của video."));
+            else completion(nil, error ?: VDError(11, VDL(@"Không đọc được danh sách phát của video.", @"Could not read this video's playlist.")));
         }];
     }];
 }

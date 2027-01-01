@@ -46,7 +46,6 @@
         [self addSubview:_stage];
         _note = [[UILabel alloc] initWithFrame:CGRectInset(self.bounds, 8, 36)];
         _note.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
-        _note.text = @"Không phát được.\nChạm để thử lại.";
         _note.numberOfLines = 2;
         _note.textAlignment = NSTextAlignmentCenter;
         _note.font = [UIFont systemFontOfSize:13];
@@ -127,6 +126,7 @@
     if (!self.superview) return;
     VDPlayer *p = [VDPlayer shared];
     if (!p.video) { [self hide]; return; }
+    _note.text = VDL(@"Không phát được.\nChạm để thử lại.", @"Playback failed.\nTap to try again.");
     _note.hidden = !p.message;
     if (p.loading) [_wait startAnimating]; else [_wait stopAnimating];
     _toggle.hidden = !p.movie;
