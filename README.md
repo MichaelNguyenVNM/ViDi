@@ -55,16 +55,30 @@ interface. The name is Latin for "I saw".*
   *Mini player: go back or drag the video down and it keeps playing in a corner. Tap to reopen, drag to another corner, tap ✕ to close.*
 - Phát tiếng ở nền khi về Home hoặc khoá máy. Lúc đó app chỉ tải tiếng, không tải hình.<br>
   *Background audio when you press Home or lock the device. Only the sound is downloaded, not the picture.*
-- Tự phát video tiếp theo.<br>
-  *Autoplays the next video.*
+- Tự phát video tiếp theo. Danh sách phát và "Xem sau" chạy lần lượt theo thứ tự.<br>
+  *Autoplays the next video. Playlists and Watch later play in order.*
+- Xem tiếp từ chỗ đang dở; chạm hai lần bên trái hoặc phải để tua 10 giây.<br>
+  *Resumes where you stopped; double-tap the left or right side to jump 10 seconds.*
+- Khi YouTube chặn hoặc không cấp luồng cho ViDi (như nhiều video thiếu nhi), app tự chuyển sang trình phát chính thức của YouTube, có sẵn thanh tua, nút ±10 giây và toàn màn hình; khi được thì tự quay về bản nét hơn.<br>
+  *When YouTube blocks ViDi or gives it no stream (as with many kids' videos), the app switches to YouTube's own embedded player, with a seek bar, ±10-second buttons and full screen, and returns to the sharper stream when it can.*
+- Phụ đề, chương, bình luận và phản hồi, xem ngay dưới video đang chạy.<br>
+  *Captions, chapters, comments and replies, shown below the playing video.*
+- Trang kênh (video, Shorts, trực tiếp, danh sách phát) và trình xem Shorts vuốt lên xuống.<br>
+  *Channel pages (videos, Shorts, live, playlists) and a swipe-up Shorts player.*
+- Lọc tìm kiếm theo thời gian, độ dài, lượt xem, kênh, danh sách phát, Shorts, trực tiếp.<br>
+  *Search filters by date, length, views, channels, playlists, Shorts and live.*
+- Thư viện gồm video mới, kênh đăng ký, xem sau và lịch sử. Không đăng nhập thì lưu trong máy; đăng nhập thì gộp thêm dữ liệu của tài khoản YouTube và có cả danh sách phát.<br>
+  *A library with new videos, subscriptions, Watch later and history. Without an account it is stored on the device; when you sign in, your YouTube account's data is added, along with your playlists.*
+- Tuỳ chọn, mặc định tắt: bỏ qua đoạn tài trợ (SponsorBlock) và hiện lượt không thích (Return YouTube Dislike).<br>
+  *Optional, off by default: skip sponsor segments (SponsorBlock) and show dislike counts (Return YouTube Dislike).*
 - Chọn chất lượng tối đa từ 240p đến 1080p. App giữ bản nét nhất mà mạng kham được: tự hạ khi bị khựng, tự nâng khi mạng khoẻ lại.<br>
   *Maximum quality from 240p to 1080p. The app holds the sharpest stream your network can carry: it steps down when playback stalls and back up when the network recovers.*
 - Giao diện sáng và tối, dạng lưới trên iPad.<br>
   *Light and dark themes, with a card grid on iPad.*
 - Tiếng Việt và tiếng Anh: tự theo ngôn ngữ của máy, hoặc chọn ở Tài khoản → Ngôn ngữ.<br>
   *Vietnamese and English: follows the device language, or choose it under Account → Language.*
-- Đăng nhập bằng mã như trên TV (nhập mã ở `google.com/device`) để xem đề xuất, kênh đăng ký và lịch sử.<br>
-  *TV-style code sign-in (enter the code at `google.com/device`) for recommendations, subscriptions and history.*
+- Đăng nhập bằng mã như trên TV (nhập mã ở `google.com/device`) để xem đề xuất, kênh đăng ký, danh sách phát, xem sau và lịch sử. App chỉ đọc, không sửa gì trong tài khoản.<br>
+  *TV-style code sign-in (enter the code at `google.com/device`) for recommendations, subscriptions, playlists, Watch later and history. The app only reads your account and never changes it.*
 
 ## Tải và cài đặt / Download and install
 
@@ -122,26 +136,34 @@ Bản thử ghi trạng thái vào `/tmp/vd.log`. Đặt thêm `KEY=<khoá SSH>`
 VD_TEST=1 bash build.sh
 export DEVICE=<IP>
 bash tools/device.sh install dist-test/ViDi-test.deb
-bash tools/device.sh run 'uiopen vidi://watch/aqz-KE-bpKQ; sleep 12; cat /tmp/vd.log'
+bash tools/device.sh run 'uiopen viditest://watch/aqz-KE-bpKQ; sleep 12; cat /tmp/vd.log'
 ```
 
 ## Cách hoạt động / How it works
 
 - **Phát video:** gọi `youtubei/v1/player` để lấy HLS. `VDPlaylist` chỉ giữ H.264 và tiếng gốc, `VDLocalServer` đưa playlist đó cho trình phát qua `127.0.0.1`. Video tải thẳng từ Google.<br>
   ***Playback:** calls `youtubei/v1/player` for an HLS stream. `VDPlaylist` keeps only H.264 and the original audio, and `VDLocalServer` hands that playlist to the system player on `127.0.0.1`. Video comes straight from Google.*
+- **Khi không có luồng:** mở `youtube.com/embed` trong `UIWebView` (`VDEmbedView`). Trang của YouTube được giữ nguyên, kể cả quảng cáo; thanh điều khiển của ViDi nằm bên dưới, không đè lên hình.<br>
+  ***When there is no stream:** opens `youtube.com/embed` in a `UIWebView` (`VDEmbedView`). YouTube's page is left as it is, ads included; ViDi's control bar sits below the picture, not on top of it.*
 - **Tìm kiếm, video liên quan:** ẩn danh, không kèm tài khoản.<br>
   ***Search and related videos:** anonymous, never tied to your account.*
+- **Tiện ích cộng đồng:** khi bật, app gửi 4 ký tự đầu của mã băm video tới SponsorBlock, và mã video tới Return YouTube Dislike.<br>
+  ***Community add-ons:** when on, the app sends the first 4 characters of the video's hash to SponsorBlock, and the video ID to Return YouTube Dislike.*
 - **Đăng nhập:** OAuth bằng mã thiết bị. Token nằm trong Keychain và chỉ gửi tới Google.<br>
   ***Sign-in:** OAuth device code. The token stays in the Keychain and is only sent to Google.*
 
 ## Giới hạn / Limits
 
-- Xem video luôn ẩn danh, kể cả khi đã đăng nhập. Video giới hạn tuổi, riêng tư, dành cho hội viên và phần lớn video cho trẻ em không phát được. Video xem ở đây không vào lịch sử tài khoản.<br>
-  *Playback is always anonymous, even when you are signed in. Age-restricted, private and members-only videos, and most videos made for kids, do not play. What you watch here does not reach your account history.*
-- YouTube có lúc báo "Đăng nhập để xác nhận bạn không phải là robot". App không lách kiểm tra này, chỉ tự chờ rồi thử lại; có khi phải đợi lâu hơn.<br>
-  *YouTube sometimes asks you to "sign in to confirm you're not a bot". The app does not work around this check; it only waits and tries again, and sometimes you have to wait longer.*
+- Xem video luôn ẩn danh, kể cả khi đã đăng nhập. Video giới hạn tuổi, riêng tư và dành cho hội viên không phát được. Video xem ở đây không vào lịch sử tài khoản.<br>
+  *Playback is always anonymous, even when you are signed in. Age-restricted, private and members-only videos do not play. What you watch here does not reach your account history.*
+- YouTube có lúc báo "Đăng nhập để xác nhận bạn không phải là robot". App không lách kiểm tra này. Khi bị chặn, app nghỉ vài phút rồi tự thử lại; có khi phải đợi lâu hơn. Đăng nhập trong ViDi không gỡ được, vì video luôn phát ẩn danh.<br>
+  *YouTube sometimes asks you to "sign in to confirm you're not a bot". The app does not work around this check. When blocked, it rests for a few minutes and tries again; sometimes you have to wait longer. Signing in to ViDi does not lift it, because playback is always anonymous.*
+- Khi bị chặn hoặc YouTube không cấp luồng (thường gặp ở video cho trẻ em), ViDi tự chuyển sang trình phát nhúng chính thức của YouTube ngay trong app; khi lấy được luồng thì tự quay về trình phát ViDi để nét hơn. Trình phát này thường chỉ có 360p, có thể có quảng cáo, và không có phát nền hay thu nhỏ. Chủ kênh có thể tắt phát nhúng. Shorts chưa có phần này.<br>
+  *When playback is blocked or YouTube gives no stream (common with videos made for kids), ViDi switches to YouTube's official embedded player inside the app; it switches back to the sharper ViDi player once a stream is available. It is usually 360p, may show ads, and has no background audio or mini player. Channel owners can turn embedding off. Shorts do not have this yet.*
 - Không có 1440p trở lên, vì YouTube chỉ phát các mức đó bằng VP9/AV1. Video 60 khung hình/giây dừng ở 720p.<br>
   *Nothing above 1080p, because YouTube serves those only as VP9/AV1. 60 fps videos stop at 720p.*
+- Không có chỉnh tốc độ phát: iOS 6 không tua nhanh được loại luồng mà YouTube cấp cho app.<br>
+  *No playback speed control: iOS 6 cannot speed up the kind of stream YouTube gives this app.*
 - Đây là API không chính thức, nên app có thể ngừng chạy khi YouTube thay đổi.<br>
   *This uses an unofficial API, so the app may stop working when YouTube changes.*
 - Chứng chỉ gốc mà iOS 6 dùng để tin máy chủ Google hết hạn ngày 28/01/2028.<br>

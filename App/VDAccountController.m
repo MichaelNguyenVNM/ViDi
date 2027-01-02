@@ -3,6 +3,7 @@
 #import "VDAuth.h"
 #import "VDMiniPlayer.h"
 #import "VDSettings.h"
+#import "VDLibrary.h"
 #import "VDTheme.h"
 
 @interface VDAccountController () <UIActionSheetDelegate>
@@ -49,7 +50,7 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
     if (signedIn) {
         account = @[@{@"title": VDL(@"Lịch sử xem", @"Watch history"), @"tap": [^{
             [weak.navigationController pushViewController:[[VDPersonalController alloc] initWithTitle:VDL(@"Lịch sử xem", @"Watch history") browseId:@"FEhistory"] animated:YES];
-        } copy]}, @{@"title": VDL(@"Đăng xuất", @"Sign out"), @"destructive": @YES, @"choices": @[VDL(@"Đăng xuất", @"Sign out")], @"pick": [^(NSInteger i) { [[VDAuth shared] signOut]; } copy]}];
+        } copy]}, @{@"title": VDL(@"Đăng xuất", @"Sign out"), @"destructive": VDL(@"Đăng xuất khỏi máy này?", @"Sign out of this device?"), @"choices": @[VDL(@"Đăng xuất", @"Sign out")], @"pick": [^(NSInteger i) { [[VDAuth shared] signOut]; } copy]}];
     } else {
         account = @[@{@"title": VDL(@"Đăng nhập bằng mã", @"Sign in with a code"), @"tap": [^{
             [weak.navigationController pushViewController:[[VDCodeController alloc] init] animated:YES];
@@ -64,6 +65,13 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
         Toggle(VDL(@"Luôn giữ nét nhất", @"Keep it sharp"), [VDSettings keepSharp], ^(BOOL on) { [VDSettings setKeepSharp:on]; }),
         Toggle(VDL(@"Tự phát video tiếp theo", @"Autoplay next"), [VDSettings autoplay], ^(BOOL on) { [VDSettings setAutoplay:on]; }),
         Toggle(VDL(@"Phát tiếng ở nền", @"Background audio"), [VDSettings background], ^(BOOL on) { [VDSettings setBackground:on]; })];
+    NSArray *extras = @[
+        Choice(VDL(@"Bỏ qua đoạn tài trợ", @"Skip sponsor segments"), @[VDL(@"Tắt", @"Off"), VDL(@"Chỉ tài trợ", @"Sponsors"), VDL(@"Tất cả", @"All")], [VDSettings skipAds], ^(NSInteger i) { [VDSettings setSkipAds:i]; }),
+        Toggle(VDL(@"Số lượt không thích", @"Dislike counts"), [VDSettings dislikes], ^(BOOL on) { [VDSettings setDislikes:on]; })];
+    NSArray *history = @[
+        Toggle(VDL(@"Lưu lịch sử trong máy", @"Keep history here"), [VDSettings history], ^(BOOL on) { [VDSettings setHistory:on]; }),
+        @{@"title": VDL(@"Xoá lịch sử trong máy", @"Clear history"), @"destructive": VDL(@"Xoá toàn bộ lịch sử trong máy?", @"Clear all history on this device?"),
+          @"choices": @[VDL(@"Xoá lịch sử", @"Clear history")], @"pick": [^(NSInteger i) { [[VDLibrary shared] removeHistory:nil]; } copy]}];
 
     NSMutableArray *mini = [@[Toggle(VDL(@"Thu nhỏ khi lùi ra", @"Shrink on going back"), [VDSettings mini], ^(BOOL on) {
         [VDSettings setMini:on];
@@ -87,6 +95,8 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
             Choice(VDL(@"Ngôn ngữ", @"Language"), @[VDL(@"Tự động", @"Automatic"), @"Tiếng Việt", @"English"], [VDSettings language], ^(NSInteger i) { [VDSettings setLanguage:i]; }),
             Choice(VDL(@"Màu nền", @"Theme"), @[VDL(@"Tối", @"Dark"), VDL(@"Sáng", @"Light")], [VDSettings light], ^(NSInteger i) { [VDSettings setLight:i == 1]; })]],
         @[VDL(@"Phát video", @"Playback"), VDL(@"Giữ nét nhất: app tự hạ khi mạng chậm và tự nâng khi mạng khoẻ, nhưng tốn dữ liệu hơn. Áp dụng từ video kế tiếp.", @"Keep it sharp: quality drops only when the network is slow and rises again when it recovers. Uses more data. Applies from the next video."), playback],
+        @[VDL(@"Tiện ích cộng đồng", @"Community add-ons"), VDL(@"Dữ liệu từ SponsorBlock và Return YouTube Dislike. Khi bật, app hỏi hai dịch vụ này về video bạn mở. “Tất cả” gồm cả mở đầu, kết thúc và lời kêu gọi đăng ký.", @"Data from SponsorBlock and Return YouTube Dislike. When on, the app asks these services about the videos you open. “All” includes intros, outros and subscribe reminders."), extras],
+        @[VDL(@"Lịch sử", @"History"), VDL(@"Dùng để xem tiếp chỗ đang dở. Chỉ lưu trong máy này.", @"Used to resume where you stopped. Stored only on this device."), history],
         @[VDL(@"Tìm kiếm", @"Search"), VDL(@"Khi bật, chữ bạn đang gõ được gửi tới Google để lấy gợi ý.", @"When on, what you type is sent to Google to get suggestions."),
           @[Toggle(VDL(@"Gợi ý khi gõ", @"Suggestions"), [VDSettings hints], ^(BOOL on) { [VDSettings setHints:on]; })]],
         @[VDL(@"Trình phát thu nhỏ", @"Mini player"), [VDSettings mini] ? @"" : VDL(@"Đang tắt: lùi ra khỏi video thì video dừng.", @"Off: leaving a video stops it."), mini],
@@ -159,10 +169,10 @@ static NSDictionary *Toggle(NSString *title, BOOL on, void (^toggle)(BOOL)) {
     NSDictionary *row = [self rowAt:p];
     if (row[@"tap"]) { ((void (^)(void))row[@"tap"])(); return; }
     if (!row[@"choices"]) return;
-    BOOL destructive = [row[@"destructive"] boolValue];
+    BOOL destructive = row[@"destructive"] != nil;
     UIActionSheet *s = [[UIActionSheet alloc] init];
     s.delegate = self;
-    s.title = destructive ? VDL(@"Đăng xuất khỏi máy này?", @"Sign out of this device?") : row[@"title"];
+    s.title = destructive ? row[@"destructive"] : row[@"title"];
     for (NSString *choice in row[@"choices"]) [s addButtonWithTitle:choice];
     if (destructive) s.destructiveButtonIndex = 0;
     s.cancelButtonIndex = [s addButtonWithTitle:VDL(@"Huỷ", @"Cancel")];

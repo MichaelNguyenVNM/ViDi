@@ -9,7 +9,13 @@ trap 'rm -rf "$work"' EXIT
 cp -r "$src"/{App,Core,Resources,Makefile,control,entitlements.plist} "$work"
 find "$work" -type d -exec chmod 755 {} + ; find "$work" -type f -exec chmod 644 {} +
 cd "$work"
+# Bản thử mang tên và mã riêng, để cài cạnh bản chính mà không đụng vào nó.
+if [ "$VD_TEST" = 1 ]; then
+  sed -i 's/ViDi/ViDiTest/g; s/com\.vidi\.app/com.vidi.test/g; s/<string>vidi</<string>viditest</' Makefile control entitlements.plist Resources/Info.plist
+fi
 make package
+# VD_TEST=2: bản thử giữ nguyên mã của bản chính, để thử bằng đăng nhập có sẵn trên máy.
+if [ "$VD_TEST" = 2 ]; then mkdir -p "$src/dist-test"; tar -C .theos/_/Applications -czf "$src/dist-test/ViDi-same.tgz" ViDi.app; exit; fi
 if [ "$VD_TEST" = 1 ]; then mkdir -p "$src/dist-test"; cp packages/*.deb "$src/dist-test/ViDi-test.deb"; exit; fi
 mkdir -p "$src/dist" Payload
 cp packages/*.deb "$src/dist/ViDi.deb"

@@ -11,6 +11,10 @@
 #import "VDSettings.h"
 #import "VDParser.h"
 #import "VDListController.h"
+#import "VDLibrary.h"
+#import "VDPanel.h"
+#import "VDShortsController.h"
+#import "VDTheme.h"
 
 static void Log(NSString *line) {
     FILE *f = fopen("/tmp/vd.log", "a");
@@ -54,6 +58,11 @@ static void FakeDrag(id target, CGPoint move, CGPoint speed) {
     }
 }
 
+@interface NSObject (VDTest)
+- (void)skip:(NSInteger)seconds;
+- (void)searchFor:(NSString *)q;
+@end
+
 @interface VDTestProbe : NSObject
 @end
 @implementation VDTestProbe
@@ -77,6 +86,9 @@ static void FakeDrag(id target, CGPoint move, CGPoint speed) {
         MPMovieAccessLogEvent *a = [p.accessLog.events lastObject];
         extern int VDStreamCalls;
         [s appendFormat:@" hoi=%d", VDStreamCalls];
+        UILabel *line = [player valueForKey:@"_line"];
+        [s appendFormat:@" dai=%.0f tiep=%.0f pd=%d/%d cau=%d chu=[%@] doan=%d ds=%d", player.length, player.resumed, (int)player.caption, (int)[player.captions count],
+            (int)[[player valueForKey:@"_cues"] count], line.hidden || !line.superview ? @"" : line.text, (int)[[player valueForKey:@"_parts"] count], (int)[player.list count]];
         [s appendFormat:@" muc=%@/%d mang=%.1fMbps", [player valueForKey:@"_level"], (int)[[player valueForKey:@"_levels"] count], [[player valueForKey:@"_speed"] doubleValue] / 1e6];
         [s appendFormat:@" nen=%d chitieng=%d byte=%lld full=%d", (int)[UIApplication sharedApplication].applicationState, player.audioOnly, a.numberOfBytesTransferred, player.movie.fullscreen];
         [s appendFormat:@" %@ nhan=%@ state=%d load=%d t=%.1f dropped=%d stalls=%d loi=%@", player.video.videoId, player.quality, (int)p.playbackState,
@@ -94,6 +106,9 @@ static void FakeDrag(id target, CGPoint move, CGPoint speed) {
         UITableView *t = [top valueForKey:@"_hints"];
         [s appendFormat:@" chu=%@ goiy=%d an=%d le=%.0f", [[top valueForKey:@"_bar"] text], (int)[t numberOfRowsInSection:0], t.hidden, t.contentInset.bottom];
     }
+    UIView *embed = [top isKindOfClass:NSClassFromString(@"VDWatchController")] ? [top valueForKey:@"_embed"] : nil;
+    if (embed) [s appendFormat:@" NHUNG net=%@ cham=%d %@ %@", [[top valueForKey:@"_quality"] text], [[embed hitTest:CGPointMake(embed.bounds.size.width / 2, 90) withEvent:nil] isDescendantOfView:[embed valueForKey:@"_web"]], NSStringFromCGRect(embed.frame), [[embed valueForKey:@"_web"] stringByEvaluatingJavaScriptFromString:
+        @"(function(){var v=document.getElementsByTagName('video')[0],e=document.querySelector('.ytp-error-content'),m=document.getElementById('movie_player');return location.pathname+' '+document.readyState+' yt='+(m&&m.getPlayerState?m.getPlayerState():'?')+' '+(v?'t='+v.currentTime.toFixed(1)+' '+v.videoWidth+'x'+v.videoHeight+' dung='+v.paused+(e?' loi='+e.innerText:''):'chua co video '+(document.body?document.body.innerText.substr(0,80):''))})()"]];
     if (mini.superview) [s appendFormat:@" MINI=%@ hinh=%@", NSStringFromCGRect(mini.frame), NSStringFromCGRect(player.movie.view.frame)];
     if ([top isKindOfClass:NSClassFromString(@"VDCodeController")])
         [s appendFormat:@" ma=%d ky tu, %@", (int)[[[top valueForKey:@"_code"] text] length], [[top valueForKey:@"_state"] text]];
@@ -172,9 +187,38 @@ static void FakeDrag(id target, CGPoint move, CGPoint speed) {
         else if ([cmd hasPrefix:@"lang "]) [VDSettings setLanguage:[[cmd substringFromIndex:5] integerValue]];
         else if ([cmd hasPrefix:@"bg "]) [VDSettings setBackground:[[cmd substringFromIndex:3] boolValue]];
         else if ([cmd hasPrefix:@"chip "]) {
-            UIButton *b = [UIButton buttonWithType:UIButtonTypeCustom];
-            b.tag = [[cmd substringFromIndex:5] integerValue];
-            [top performSelector:@selector(pick:) withObject:b];
+            VDChips *chips = [top valueForKey:@"_chips"];
+            NSInteger i = [[cmd substringFromIndex:5] integerValue];
+            chips.selected = i;
+            chips.pick(i);
+        }
+        // Trang xem: do openComments | openChapters | openCaptions | toggleLater | toggleFollow | openChannel | restart; panel N chọn hàng N
+        else if ([cmd hasPrefix:@"line "]) {     // kéo thanh tua dưới trình phát YouTube tới giây N
+            UISlider *l = [[top valueForKey:@"_embed"] valueForKey:@"_line"];
+            [l sendActionsForControlEvents:UIControlEventTouchDown];
+            l.value = [[cmd substringFromIndex:5] floatValue];
+            [l sendActionsForControlEvents:UIControlEventValueChanged];
+            [l sendActionsForControlEvents:UIControlEventTouchUpInside];
+        }
+        else if ([cmd hasPrefix:@"bar "]) [[[top valueForKey:@"_embed"] valueForKey:[cmd substringFromIndex:4]] sendActionsForControlEvents:UIControlEventTouchUpInside];     // _play _back _ahead _size
+        else if ([cmd hasPrefix:@"js "]) Log([@"JS " stringByAppendingString:[[[top valueForKey:@"_embed"] valueForKey:@"_web"] stringByEvaluatingJavaScriptFromString:[cmd substringFromIndex:3]] ?: @""]);
+        else if ([cmd hasPrefix:@"do "]) [top performSelector:NSSelectorFromString([cmd substringFromIndex:3]) withObject:nil afterDelay:0];
+        else if ([cmd hasPrefix:@"panel "]) {
+            VDPanel *panel = [top valueForKey:@"_panel"];
+            [panel tableView:panel.table didSelectRowAtIndexPath:[NSIndexPath indexPathForRow:[[cmd substringFromIndex:6] integerValue] inSection:0]];
+        }
+        else if ([cmd hasPrefix:@"skip "]) [(id)top skip:[[cmd substringFromIndex:5] integerValue]];
+        else if ([cmd hasPrefix:@"at "]) [player seekTo:[[cmd substringFromIndex:3] doubleValue]];
+        else if ([cmd hasPrefix:@"step "]) [(VDShortsController *)top step:[[cmd substringFromIndex:5] integerValue]];
+        else if ([cmd hasPrefix:@"ads "]) [VDSettings setSkipAds:[[cmd substringFromIndex:4] integerValue]];
+        else if ([cmd hasPrefix:@"dis "]) [VDSettings setDislikes:[[cmd substringFromIndex:4] boolValue]];
+        else if ([cmd hasPrefix:@"raw "]) {
+            NSString *what = [cmd substringFromIndex:4];
+            [VDAPI personal:what next:nil completion:^(NSArray *v, NSString *next, NSError *e) { Log([NSString stringWithFormat:@"RAW %@ video=%d next=%d loi=%@", what, (int)[v count], next != nil, e.localizedDescription]); }];
+        }
+        else if ([cmd hasPrefix:@"find "]) [(id)top searchFor:[cmd substringFromIndex:5]];
+        else if ([cmd isEqualToString:@"views"]) {
+            for (UIWindow *w in [UIApplication sharedApplication].windows) Log([NSString stringWithFormat:@"%@ key=%d\n%@", w, w.isKeyWindow, [[w performSelector:@selector(recursiveDescription)] substringToIndex:MIN((NSUInteger)2500, [[w performSelector:@selector(recursiveDescription)] length])]]);
         }
         else if ([cmd hasPrefix:@"scroll "]) {
             UITableView *table = [top respondsToSelector:@selector(table)] ? [(VDListController *)top table] : [(UITableViewController *)top tableView];

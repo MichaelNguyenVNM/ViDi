@@ -45,6 +45,8 @@
     return YES;
 }
 
+- (void)applicationWillTerminate:(UIApplication *)app { [[VDPlayer shared] close]; }    // ghi chỗ đang xem
+
 // Màu được gán lúc tạo giao diện, nên đổi sáng/tối thì dựng lại toàn bộ. Video đang phát không bị ngắt.
 - (void)themeChanged {
     [self build];
@@ -58,13 +60,13 @@
     tabs.viewControllers = @[
         [self wrap:[[VDHomeController alloc] init] title:VDL(@"Trang chủ", @"Home") icon:@"tab-home"],
         [self wrap:[[VDSearchController alloc] init] title:VDL(@"Tìm kiếm", @"Search") icon:@"tab-search"],
-        [self wrap:[[VDPersonalController alloc] initWithTitle:VDL(@"Kênh đăng ký", @"Subscriptions") browseId:@"FEsubscriptions"] title:VDL(@"Đăng ký", @"Subscriptions") icon:@"tab-subs"],
+        [self wrap:[[VDLibraryController alloc] init] title:VDL(@"Thư viện", @"Library") icon:@"tab-subs"],
         [self wrap:[[VDAccountController alloc] init] title:VDL(@"Tài khoản", @"Account") icon:@"tab-account"]];
     self.window.backgroundColor = [VDTheme background];
     self.window.rootViewController = tabs;
 }
 
-// vidi://watch/ID mở video, vidi://tab/0..3 mở tab.
+// vidi://watch/ID mở video, vidi://channel/ID mở kênh, vidi://playlist/ID mở danh sách phát, vidi://tab/0..3 mở tab.
 - (BOOL)application:(UIApplication *)app openURL:(NSURL *)url sourceApplication:(NSString *)source annotation:(id)annotation {
     UITabBarController *tabs = (UITabBarController *)self.window.rootViewController;
     NSString *arg = [url lastPathComponent];
@@ -74,6 +76,16 @@
         UINavigationController *nav = (UINavigationController *)tabs.selectedViewController;
         [nav popToRootViewControllerAnimated:NO];
         [nav pushViewController:[[VDWatchController alloc] initWithVideo:v] animated:NO];
+        return YES;
+    }
+    BOOL channel = [url.host isEqualToString:@"channel"] && [arg hasPrefix:@"UC"];
+    if (channel || ([url.host isEqualToString:@"playlist"] && [arg length] > 12)) {
+        VDVideo *v = [[VDVideo alloc] init];
+        v.kind = channel ? VDKindChannel : VDKindPlaylist;
+        v.videoId = arg;
+        UINavigationController *nav = (UINavigationController *)tabs.selectedViewController;
+        [nav popToRootViewControllerAnimated:NO];
+        [nav pushViewController:channel ? [[VDChannelController alloc] initWithChannel:v] : [[VDPlaylistController alloc] initWithPlaylist:v] animated:NO];
         return YES;
     }
     if ([url.host isEqualToString:@"tab"] && [arg integerValue] >= 0 && [arg integerValue] < (NSInteger)[tabs.viewControllers count]) {

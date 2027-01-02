@@ -11,7 +11,7 @@ ViDi_FILES := $(wildcard App/*.m) $(wildcard Core/*.m)
 ViDi_FRAMEWORKS := UIKit Foundation CoreGraphics QuartzCore MediaPlayer AVFoundation CoreMedia Security
 ViDi_CFLAGS := -fobjc-arc -ICore -Wall -Wunguarded-availability -Wno-deprecated-declarations
 # VD_TEST=1: bản thử, tự ghi log và chụp màn hình vào /tmp. Không dùng để phát hành.
-ifeq ($(VD_TEST),1)
+ifneq ($(VD_TEST),)
 ViDi_CFLAGS += -DVD_TEST
 endif
 # Từ iOS 7 trở đi Apple dời nhiều lớp (NSURLConnection, NSCache, NSUserDefaults...) sang thư viện

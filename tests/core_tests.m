@@ -18,6 +18,8 @@ static NSString *Read(NSString *dir, NSString *name) {
 }
 static NSUInteger Count(NSString *s, NSString *what) { return [[s componentsSeparatedByString:what] count] - 1; }
 
+static id J(NSString *s) { return [NSJSONSerialization JSONObjectWithData:[s dataUsingEncoding:NSUTF8StringEncoding] options:0 error:NULL]; }
+
 int main(int argc, char **argv) {
     @autoreleasepool {
         NSString *dir = [NSString stringWithUTF8String:argv[1]];
@@ -30,6 +32,56 @@ int main(int argc, char **argv) {
                    [first.title UTF8String], [first.channel UTF8String], [first.meta UTF8String], [first.duration UTF8String]);
             Check([v count] >= 8 && complete * 10 >= [v count] * 8, [f stringByAppendingString:@" doc duoc danh sach"]);
         }
+        {
+        // Kênh, danh sách phát, Shorts, bình luận, chương, phụ đề
+        NSArray *chans = [VDParser itemsFrom:Load(dir, @"s_kenh.json")], *lists = [VDParser itemsFrom:Load(dir, @"ch_playlists.json")];
+        NSArray *shorts = [VDParser itemsFrom:Load(dir, @"ch_shorts.json")], *clips = [VDParser itemsFrom:Load(dir, @"ch_videos.json")];
+        VDVideo *aChan = [chans count] ? [chans objectAtIndex:0] : nil, *aList = [lists count] ? [lists objectAtIndex:0] : nil, *aShort = [shorts count] ? [shorts objectAtIndex:0] : nil;
+        printf("      %s | %s || %s | %s || %s | %s\n", [aChan.title UTF8String], [aChan.meta UTF8String], [aList.title UTF8String], [aList.duration UTF8String], [aShort.title UTF8String], [aShort.meta UTF8String]);
+        Check([chans count] >= 10 && aChan.kind == VDKindChannel && [aChan.videoId hasPrefix:@"UC"] && [aChan.image hasPrefix:@"https://"], @"tim kenh");
+        Check([lists count] >= 10 && aList.kind == VDKindPlaylist && [aList.videoId hasPrefix:@"PL"] && [aList.image hasPrefix:@"https://"], @"danh sach phat cua kenh");
+        Check([shorts count] >= 40 && aShort.kind == VDKindShort && [aShort.videoId length] == 11 && [aShort.title rangeOfString:@"lượt xem"].location == NSNotFound, @"Shorts cua kenh");
+        Check([clips count] >= 25 && [[clips objectAtIndex:0] kind] == VDKindVideo, @"video cua kenh");
+        Check([[VDParser videosFrom:Load(dir, @"ch_shorts.json")] count] == 0, @"videosFrom bo qua Shorts");
+        for (int i = 0; i < 20; i++) {     // thứ tự khoá trong NSDictionary không cố định
+            NSString *want = [VDParser valueIn:Load(dir, @"ch_videos.json") path:@"contents.singleColumnBrowseResultsRenderer.tabs.1.tabRenderer.content.richGridRenderer.contents.30.continuationItemRenderer.continuationEndpoint.continuationCommand.token"];
+            if (!want || ![[VDParser continuationFrom:Load(dir, @"ch_videos.json")] isEqual:want]) { Check(NO, @"token trang 2 cua kenh"); break; }
+            if (i == 19) Check(YES, @"token trang 2 cua kenh");
+        }
+        NSArray *tabs = [VDParser tabsFrom:Load(dir, @"ch_home.json")];
+        Check([tabs count] == 3, @"kenh co 3 tab: video, Shorts, danh sach phat");
+        VDVideo *ch = [VDParser channelFrom:Load(dir, @"ch_home.json")];
+        printf("      kenh: %s | %s\n", [ch.title UTF8String], [ch.meta UTF8String]);
+        Check([ch.title hasPrefix:@"Kurzgesagt"] && [ch.image hasPrefix:@"https://"] && [ch.meta length], @"dau trang kenh");
+        VDDetails *info = [VDParser detailsFrom:Load(dir, @"next_ted.json")];
+        printf("      %s | chuong 2: %s %s\n", [info.likes UTF8String], [[[[info.chapters objectAtIndex:1] objectAtIndex:0] description] UTF8String], [[[info.chapters objectAtIndex:1] objectAtIndex:1] UTF8String]);
+        Check([info.chapters count] == 6 && [[[info.chapters objectAtIndex:1] objectAtIndex:0] integerValue] == 176, @"chuong");
+        Check([info.likes length] && [info.comments length] && [info.avatar hasPrefix:@"https://"], @"luot thich, token binh luan, anh kenh");
+        Check([info.title hasPrefix:@"Inside the Mind"] && [info.channel isEqual:@"TED"] && [info.channelId isEqual:@"UCAuUUnT6oDeKwE6v1NGQxug"], @"ten video va kenh tu trang xem");
+        NSArray *tiles = [VDParser itemsFrom:[NSArray arrayWithObjects:
+            J(@"{\"tileRenderer\":{\"contentType\":\"TILE_CONTENT_TYPE_CHANNEL\",\"contentId\":\"UCabc\",\"header\":{\"tileHeaderRenderer\":{\"thumbnail\":{\"thumbnails\":[{\"url\":\"//a/b\"}]}}},\"metadata\":{\"tileMetadataRenderer\":{\"title\":{\"simpleText\":\"Kenh\"},\"lines\":[{\"lineRenderer\":{\"items\":[{\"lineItemRenderer\":{\"text\":{\"simpleText\":\"@k\"}}}]}}]}}}}"),
+            J(@"{\"tileRenderer\":{\"contentType\":\"TILE_CONTENT_TYPE_PLAYLIST\",\"contentId\":\"PLabc\",\"metadata\":{\"tileMetadataRenderer\":{\"title\":{\"simpleText\":\"DS\"}}}}}"), nil]];
+        Check([tiles count] == 2 && [[tiles objectAtIndex:0] kind] == VDKindChannel && [[[tiles objectAtIndex:0] meta] isEqual:@"@k"] && [[[tiles objectAtIndex:0] image] isEqual:@"https://a/b"] && [[tiles objectAtIndex:1] kind] == VDKindPlaylist, @"kenh va danh sach phat cua tai khoan");
+        NSArray *talk = [VDParser commentsFrom:Load(dir, @"comments.json")], *answers = [VDParser commentsFrom:Load(dir, @"replies.json")];
+        VDComment *c1 = [talk count] ? [talk objectAtIndex:0] : nil;
+        printf("      %s | %s | %s\n", [c1.author UTF8String], [c1.info UTF8String], [c1.repliesText UTF8String]);
+        Check([talk count] == 20 && [c1.replies length] && !c1.isReply, @"binh luan");
+        NSString *t2 = [VDParser pageTokenFrom:Load(dir, @"comments.json")], *t3 = [VDParser pageTokenFrom:Load(dir, @"replies.json")];
+        Check([t2 length] && ![t2 isEqual:c1.replies] && ![t2 isEqual:info.comments] && [t3 length], @"token trang binh luan ke");
+        NSArray *feed = [VDFeed videosFrom:[NSData dataWithContentsOfFile:[dir stringByAppendingPathComponent:@"feed.xml"]]];
+        VDVideo *f1 = [feed count] ? [feed objectAtIndex:0] : nil;
+        printf("      RSS: %s | %s | %s\n", [f1.title UTF8String], [f1.channel UTF8String], [f1.meta UTF8String]);
+        Check([feed count] == 15 && [f1.channel length] && [f1.meta hasPrefix:@"202"], @"nguon RSS");
+        Check([answers count] == 10 && [[answers objectAtIndex:0] isReply], @"phan hoi");
+        for (NSString *f in [NSArray arrayWithObjects:@"cap_manual.json", @"cap_auto.json", nil]) {
+            NSArray *cues = [VDParser captionsFrom:Load(dir, f)];
+            BOOL ordered = YES;
+            for (NSUInteger i = 1; i < [cues count]; i++)
+                if ([[[cues objectAtIndex:i - 1] objectAtIndex:1] doubleValue] > [[[cues objectAtIndex:i] objectAtIndex:0] doubleValue] + 0.001) ordered = NO;
+            Check([cues count] > 20 && ordered, [f stringByAppendingString:@" phu de khong goi len nhau"]);
+        }
+        }
+
         NSUInteger faces = 0;
         NSArray *found = [VDParser videosFrom:Load(dir, @"MWEB_search.json")];
         for (VDVideo *x in found) if ([x.avatar hasPrefix:@"https://"]) faces++;

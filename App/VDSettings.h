@@ -20,5 +20,9 @@ typedef NS_ENUM(NSInteger, VDCorner) { VDCornerBottomRight, VDCornerBottomLeft, 
 + (VDCorner)corner;      + (void)setCorner:(VDCorner)corner;
 + (NSInteger)miniSize;   + (void)setMiniSize:(NSInteger)size;   // 0 nhỏ, 1 vừa, 2 lớn
 + (NSInteger)maxHeight;  + (void)setMaxHeight:(NSInteger)height;
++ (BOOL)history;         + (void)setHistory:(BOOL)on;         // lưu lịch sử trong máy
++ (NSInteger)skipAds;    + (void)setSkipAds:(NSInteger)level;   // SponsorBlock: 0 tắt, 1 tài trợ, 2 thêm mở đầu, kết thúc, kêu gọi
++ (BOOL)dislikes;        + (void)setDislikes:(BOOL)on;
++ (NSString *)captionLang;   + (void)setCaptionLang:(NSString *)code;   // rỗng: tắt phụ đề
 + (BOOL)fastChip;
 @end

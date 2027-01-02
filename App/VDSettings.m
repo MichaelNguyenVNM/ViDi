@@ -8,7 +8,7 @@ NSString * const VDThemeDidChangeNotification = @"VDThemeDidChange";
 + (NSUserDefaults *)store {
     static dispatch_once_t once;
     dispatch_once(&once, ^{
-        [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"light": @NO, @"autoplay": @YES, @"hints": @YES, @"background": @YES, @"keepSharp": @YES, @"mini": @YES,
+        [[NSUserDefaults standardUserDefaults] registerDefaults:@{@"light": @NO, @"autoplay": @YES, @"hints": @YES, @"background": @YES, @"keepSharp": @YES, @"mini": @YES, @"history": @YES,
             @"corner": @(VDCornerBottomRight), @"miniSize": @1, @"maxHeight": ([self fastChip] ? @1080 : @720)}];
     });
     return [NSUserDefaults standardUserDefaults];
@@ -59,4 +59,12 @@ NSString * const VDThemeDidChangeNotification = @"VDThemeDidChange";
 + (void)setMiniSize:(NSInteger)size { [[self store] setInteger:size forKey:@"miniSize"]; }
 + (NSInteger)maxHeight { return [[self store] integerForKey:@"maxHeight"]; }
 + (void)setMaxHeight:(NSInteger)height { [[self store] setInteger:height forKey:@"maxHeight"]; }
++ (BOOL)history { return [[self store] boolForKey:@"history"]; }
++ (void)setHistory:(BOOL)on { [[self store] setBool:on forKey:@"history"]; }
++ (NSInteger)skipAds { return MAX(0, MIN(2, [[self store] integerForKey:@"skipAds"])); }
++ (void)setSkipAds:(NSInteger)level { [[self store] setInteger:level forKey:@"skipAds"]; }
++ (BOOL)dislikes { return [[self store] boolForKey:@"dislikes"]; }
++ (void)setDislikes:(BOOL)on { [[self store] setBool:on forKey:@"dislikes"]; }
++ (NSString *)captionLang { return [[self store] stringForKey:@"captionLang"] ?: @""; }
++ (void)setCaptionLang:(NSString *)code { [[self store] setObject:code ?: @"" forKey:@"captionLang"]; }
 @end

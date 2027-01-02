@@ -1,6 +1,6 @@
 Package: com.vidi.app
 Name: ViDi
-Version: 1.0
+Version: 1.1
 Architecture: iphoneos-arm
 Description: Trình xem YouTube cho iOS 6. YouTube viewer for iOS 6.
 Maintainer: Long

@@ -1,5 +1,6 @@
 #import "VDTheme.h"
 #import "VDSettings.h"
+#import "VDParser.h"
 #import <QuartzCore/QuartzCore.h>
 
 static UIColor *RGB(int hex) {
@@ -106,11 +107,68 @@ static UIImage *Cut(UIImage *img, CGFloat aspect, CGFloat radius) {
     }];
 }
 
-- (void)showVideo:(NSString *)videoId large:(BOOL)large {
+- (void)showItem:(VDVideo *)item large:(BOOL)large {
+    self.contentMode = UIViewContentModeScaleAspectFit;
+    if (item.kind == VDKindChannel) { [self load:item.image aspect:1 radius:0.5]; return; }
+    if (item.kind == VDKindPlaylist && item.image) { [self load:item.image aspect:16 / 9.0 radius:0.025]; return; }
+    NSString *videoId = item.videoId;
     // hqdefault là 4:3 có viền đen trên dưới, Cut bỏ phần viền đó.
     [self load:videoId ? [NSString stringWithFormat:@"https://i.ytimg.com/vi/%@/%@.jpg", videoId, large ? @"hqdefault" : @"mqdefault"] : nil
         aspect:16 / 9.0 radius:0.025];
 }
 
 - (void)showAvatar:(NSString *)url { [self load:url aspect:1 radius:0.5]; }
+@end
+
+NSArray *VDNames(NSArray *pairs) {
+    NSMutableArray *names = [NSMutableArray array];
+    for (NSArray *pair in pairs) [names addObject:pair[0]];
+    return names;
+}
+
+@implementation VDChips
+
++ (CGFloat)height { return 48; }
+
+- (id)initWithFrame:(CGRect)frame {
+    if ((self = [super initWithFrame:frame])) {
+        self.showsHorizontalScrollIndicator = NO;
+        self.scrollsToTop = NO;
+        self.backgroundColor = [VDTheme background];
+        self.autoresizingMask = UIViewAutoresizingFlexibleWidth;
+    }
+    return self;
+}
+
+- (void)setTitles:(NSArray *)titles { _titles = [titles copy]; [self draw]; }
+- (void)setSelected:(NSInteger)selected { _selected = selected; [self draw]; }
+
+- (void)draw {
+    for (UIView *v in [self.subviews copy]) if ([v isKindOfClass:[UIButton class]]) [v removeFromSuperview];
+    CGFloat x = UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad ? 12 : 8;
+    for (NSUInteger i = 0; i < [_titles count]; i++) {
+        UIButton *b = [VDTheme buttonWithTitle:_titles[i] target:self action:@selector(tap:)];
+        b.titleLabel.font = [UIFont boldSystemFontOfSize:13];
+        BOOL on = (NSInteger)i == _selected;
+        [b setBackgroundImage:nil forState:UIControlStateNormal];
+        b.backgroundColor = on ? [VDTheme text] : [VDTheme panel];
+        if (_selected < 0) b.backgroundColor = [VDTheme background];      // nằm trên nền panel
+        [b setTitleColor:on ? [VDTheme background] : [VDTheme text] forState:UIControlStateNormal];
+        [b setTitleColor:[VDTheme accent] forState:UIControlStateHighlighted];
+        CGFloat w = [_titles[i] sizeWithFont:b.titleLabel.font].width + 24;
+        b.frame = CGRectMake(x, 9, w, 30);
+        b.tag = i;
+        [self addSubview:b];
+        x += w + 8;
+    }
+    self.contentSize = CGSizeMake(x, 48);
+    for (UIButton *b in self.subviews)
+        if (_selected >= 0 && [b isKindOfClass:[UIButton class]] && b.tag == _selected) [self scrollRectToVisible:CGRectInset(b.frame, -40, 0) animated:YES];
+}
+
+- (void)tap:(UIButton *)sender {
+    NSInteger i = sender.tag;
+    if (_selected >= 0) self.selected = i;
+    if (_pick) _pick(i);
+}
 @end

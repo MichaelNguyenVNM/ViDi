@@ -1,12 +1,15 @@
 #import "VDPlayer.h"
 #import "VDAPI.h"
+#import "VDNet.h"
 #import "VDLocalServer.h"
 #import "VDParser.h"
 #import "VDPlaylist.h"
 #import "VDSettings.h"
+#import "VDLibrary.h"
 #import <AVFoundation/AVFoundation.h>
 
 NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
+NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChange";
 
 @implementation VDPlayer {
     VDLocalServer *_server;
@@ -31,9 +34,20 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
     NSTimer *_meter;
     NSTimeInterval _lastTime, _upAfter;
     NSInteger _stuck, _calm, _jerky, _dropped, _lowered;
-    NSInteger _waits;           // số lần đã tự chờ rồi thử lại khi YouTube hỏi robot
+    NSInteger _blocks;          // số lần liền nhau bị YouTube hỏi robot
+    NSTimeInterval _restUntil;  // nghỉ tới lúc này
+    NSTimer *_restClock;
+    NSTimeInterval (^_cover)(void);     // có khi trình phát YouTube đang phát thay
+    NSTimeInterval _takeAt;             // giây nhận lại từ trình phát YouTube
     BOOL _wasPlaying;           // lúc app sắp rời màn hình
     UIBackgroundTaskIdentifier _task;
+    NSTimer *_beat;             // phụ đề, bỏ qua tài trợ, ghi chỗ đang xem
+    NSInteger _beats;
+    BOOL _live, _noted;         // _noted: đã ghi video này vào lịch sử
+    NSArray *_cues;             // phụ đề đang hiện: @[bắt đầu, kết thúc, chữ]
+    UILabel *_line;
+    NSMutableArray *_parts;     // đoạn tài trợ chưa bỏ qua
+    NSTimeInterval _flashUntil;
     NSMutableArray *_played;    // các videoId đã phát gần đây, để không lặp vòng
 }
 
@@ -64,6 +78,124 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
 
 - (void)changed { [[NSNotificationCenter defaultCenter] postNotificationName:VDPlayerDidChangeNotification object:self]; }
 
+#pragma mark Vị trí, phụ đề, đoạn tài trợ
+
+- (NSTimeInterval)time {
+    NSTimeInterval t = _sound ? CMTimeGetSeconds(_sound.currentTime) : _movie.currentPlaybackTime;
+    return t > 0 ? t : 0;
+}
+
+- (NSTimeInterval)length {
+    NSTimeInterval t = _live ? 0 : _sound ? CMTimeGetSeconds(_sound.currentItem.duration) : _movie.duration;
+    return t > 0 && t < 1e6 ? t : 0;
+}
+
+- (void)seekTo:(NSTimeInterval)time {
+    if (_loading || !(_movie || _sound)) return;
+    time = MAX(0, self.length > 0 ? MIN(time, self.length - 1) : time);
+    _restAt = 0;
+    if (_sound) [_sound seekToTime:CMTimeMakeWithSeconds(time, 600)];
+    else _movie.currentPlaybackTime = time;
+    [self tellLockScreen];
+}
+
+// Ghi chỗ đang xem. Gọi trước mọi thứ làm mất trình phát.
+- (void)note {
+    if (!_loading && !_live && _video) [[VDLibrary shared] stoppedAt:self.time of:self.length video:_video.videoId];
+}
+
+- (void)beat {
+    if (!_video || _loading || _message) { _line.hidden = YES; return; }
+    NSTimeInterval now = self.time;
+    for (NSArray *part in _parts) {
+        double from = [part[0] doubleValue], to = [part[1] doubleValue];
+        if (now < from || now > to - 1) continue;
+        [_parts removeObjectIdenticalTo:part];     // tua ngược lại để xem thì không bị bỏ qua lần nữa
+        [self seekTo:to];
+        [self flash:VDL(@"Đã bỏ qua một đoạn", @"Skipped a segment")];
+        break;
+    }
+    if (++_beats % 20 == 0) [self note];
+    if (_beats % 60 == 0) [[VDLibrary shared] save];
+    if ([NSDate timeIntervalSinceReferenceDate] < _flashUntil) return;
+    NSString *text = nil;
+    for (NSArray *cue in _cues) {
+        if ([cue[0] doubleValue] > now) break;
+        if ([cue[1] doubleValue] > now) text = cue[2];
+    }
+    [self write:text];
+}
+
+- (void)flash:(NSString *)text {
+    _flashUntil = [NSDate timeIntervalSinceReferenceDate] + 2;
+    [self write:text];
+}
+
+- (void)write:(NSString *)text {
+    UIView *screen = _movie.view;
+    // Toàn màn hình thì iOS chuyển hình sang cửa sổ riêng; dòng chữ phải đi theo.
+    if (_movie.fullscreen) screen = [[[[UIApplication sharedApplication] keyWindow] subviews] lastObject];
+    if (![text length] || !screen || _sound || (!_controls && !_movie.fullscreen)) { _line.hidden = YES; return; }
+    if (!_line) {
+        _line = [[UILabel alloc] init];
+        _line.backgroundColor = [UIColor colorWithWhite:0 alpha:0.7];
+        _line.textColor = [UIColor whiteColor];
+        _line.textAlignment = NSTextAlignmentCenter;
+        _line.numberOfLines = 0;
+        _line.userInteractionEnabled = NO;
+    }
+    CGSize s = screen.bounds.size;
+    _line.font = [UIFont boldSystemFontOfSize:MAX(13, MIN(26, s.width / 34))];
+    CGSize t = [text sizeWithFont:_line.font constrainedToSize:CGSizeMake(s.width - 40, s.height / 2)];
+    _line.text = text;
+    _line.frame = CGRectIntegral(CGRectMake((s.width - t.width) / 2 - 6, s.height - t.height - 50, t.width + 12, t.height + 4));
+    _line.hidden = NO;
+    if (_line.superview != screen || [screen.subviews lastObject] != _line) [screen addSubview:_line];
+}
+
+- (void)showCaption:(NSInteger)index {
+    _caption = index >= 0 && index < (NSInteger)[_captions count] ? index : -1;
+    _cues = nil;
+    if (_caption < 0) { [VDSettings setCaptionLang:@""]; return; }
+    NSDictionary *track = _captions[_caption];
+    [VDSettings setCaptionLang:track[@"code"]];
+    NSInteger load = _load;
+    [VDAPI captions:track completion:^(NSArray *cues) {
+        if (load != self->_load || self->_caption != index) return;
+        self->_cues = cues;
+        if (![cues count]) { self->_caption = -1; [self flash:VDL(@"Không tải được phụ đề", @"Could not load captions")]; }
+    }];
+}
+
+// Lần trước bật tiếng nào thì video sau tự bật tiếng đó, ưu tiên bản người viết hơn bản tự động.
+- (void)pickCaption {
+    NSString *want = [VDSettings captionLang];
+    NSInteger best = -1;
+    for (NSInteger i = 0; i < (NSInteger)[_captions count] && [want length]; i++) {
+        if (![_captions[i][@"code"] isEqual:want]) continue;
+        if (best < 0 || [_captions[best][@"auto"] boolValue]) best = i;
+    }
+    if (best >= 0) [self showCaption:best];
+}
+
+- (void)loadParts {
+    _parts = nil;
+    if (![VDSettings skipAds] || _live) return;
+    NSInteger load = _load;
+    [VDAPI sponsorParts:_video.videoId completion:^(NSArray *parts) {
+        if (load == self->_load) self->_parts = [parts mutableCopy];
+    }];
+}
+
+// Vị trí bắt đầu cho loadFrom: -1 là từ đầu.
+- (NSTimeInterval)startTime {
+    NSTimeInterval take = _takeAt;
+    _takeAt = 0;
+    if (take > 1 && !_live) return take;
+    _resumed = _live ? 0 : [[VDLibrary shared] resumeTime:_video.videoId];
+    return _resumed > 0 ? _resumed : -1;
+}
+
 #pragma mark Phát nền
 
 // Giữ app chạy trong lúc chưa có tiếng (đang chuyển luồng, đang tải video kế tiếp).
@@ -85,6 +217,8 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
 
 - (void)left {
     _away = YES;
+    [self note];
+    [[VDLibrary shared] save];
     if (_movie.airPlayVideoActive) return;
     if (![VDSettings background]) { [_movie pause]; return; }
     if (!_movie || !_wasPlaying) { if (_loading) [self hold]; return; }
@@ -97,7 +231,7 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
     _away = NO;
     [self letGo];
     if (_movie) { [_server restart]; return; }
-    if (!_sound) return;
+    if (!_sound) { [self changed]; return; }
     if (_fetching) { [self stopSound]; return; }      // có luồng của video mới là phát bằng trình phát có hình
     BOOL playing = _sound.rate > 0 || _loading;
     NSTimeInterval now = CMTimeGetSeconds(_sound.currentTime), all = CMTimeGetSeconds(_sound.currentItem.duration);
@@ -151,6 +285,7 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
             self->_loading = NO;
             if (self->_soundStart > 0) [self->_sound seekToTime:CMTimeMakeWithSeconds(self->_soundStart, 600)];
             [self->_sound play];
+            [self began];
             [self tellLockScreen];
             [self changed];
             [self performSelector:@selector(letGo) withObject:nil afterDelay:3];
@@ -160,6 +295,7 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
 
 - (void)soundEnded:(NSNotification *)n {
     if (!_sound || _loading || n.object != _sound.currentItem) return;
+    [self note];
     if ([VDSettings autoplay]) [self playNext];
 }
 
@@ -208,8 +344,15 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
 }
 
 - (void)close {
+    [self note];
+    [[VDLibrary shared] save];
     _load++;
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(retryAfterWait) object:nil];
+    [_beat invalidate];
+    _beat = nil;
+    [self forgetExtras];
+    _list = nil;
+    [self stopRestClock];
+    _cover = nil;
     _fetching = NO;
     [self dropMovie];
     [_server stop];
@@ -217,29 +360,67 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
     _video = nil;
     _related = nil;
     _message = nil;
+    _noStream = NO;
     _loading = NO;
     [self tellLockScreen];
     [self changed];
 }
 
+- (void)forgetExtras {
+    _captions = _cues = nil;
+    _parts = nil;
+    _caption = -1;
+    _resumed = 0;
+    _live = _noted = NO;
+    _line.hidden = YES;
+}
+
+static NSInteger IndexOf(NSArray *list, NSString *videoId) {
+    for (NSUInteger i = 0; i < [list count]; i++) if ([[list[i] videoId] isEqualToString:videoId]) return i;
+    return NSNotFound;
+}
+
 - (void)open:(VDVideo *)video {
     if ([video.videoId isEqualToString:_video.videoId] && (_movie || _sound || _loading)) return;
+    [self note];
+    [self forgetExtras];
+    if (IndexOf(_list, video.videoId) == NSNotFound) _list = nil;      // rẽ sang video ngoài danh sách
     // Dùng bản sao, vì thông tin chi tiết ghi thêm ở dưới không được lẫn vào danh sách.
     VDVideo *v = [[VDVideo alloc] init];
     v.videoId = video.videoId;
     v.title = video.title;
     v.channel = video.channel;
     v.meta = video.meta;
+    v.kind = video.kind;
+    v.channelId = video.channelId;
+    v.duration = video.duration;
+    v.avatar = video.avatar;
     _video = v;
     _related = nil;
     [_played removeObject:v.videoId];
     [_played addObject:v.videoId];
     if ([_played count] > 50) [_played removeObjectAtIndex:0];
-    [self retry];
+    [self stopRestClock];
+    _cover = nil;
+    _takeAt = 0;
+    [self start];
+}
+
+- (BOOL)step:(NSInteger)by {
+    NSInteger i = IndexOf(_list, _video.videoId);
+    if (i == NSNotFound || i + by < 0 || i + by >= (NSInteger)[_list count]) return NO;
+    [self open:_list[i + by]];
+    return YES;
 }
 
 - (BOOL)playNext {
     [self hold];
+    if (_list) {
+        NSInteger i = IndexOf(_list, _video.videoId);
+        if (i == NSNotFound || i + 1 >= (NSInteger)[_list count]) return NO;
+        _advancing = YES;
+        return [self step:1];
+    }
     if (!_related) {
         VDVideo *ended = _video;
         [VDAPI related:ended.videoId completion:^(NSArray *videos, NSString *next, NSError *error) {
@@ -261,26 +442,95 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
 }
 
 // Thưa dần: 30, 60 rồi 120 giây, sau đó để người xem tự bấm. Hỏi dồn dập chỉ làm YouTube chặn lâu hơn.
-- (void)waitThenRetry:(NSString *)why {
-    if (_waits >= 3) {
-        [self fail:[why stringByAppendingString:VDL(@"\n\nĐã thử lại 3 lần chưa được. Hãy đợi lâu hơn rồi bấm Thử lại, hoặc xem bằng trang YouTube.", @"\n\nThree retries did not help. Wait longer and tap Try again, or watch on the YouTube site.")]];
-        return;
-    }
-    int seconds = 30 << _waits;
-    _waits++;
-    [self fail:[why stringByAppendingFormat:VDL(@"\n\nThường chỉ bị chặn tạm thời.\nViDi tự thử lại sau %d giây (lần %d/3).", @"\n\nThis is usually temporary.\nViDi will try again in %d seconds (%d/3)."), seconds, (int)_waits]];
-    [self performSelector:@selector(retryAfterWait) withObject:nil afterDelay:seconds];
+#pragma mark Nghỉ khi YouTube hỏi robot
+
+// Một lần bị từ chối là nghỉ chung cho mọi video: 2, 4 rồi 8 phút. Trong lúc nghỉ, mở video khác không hỏi YouTube nữa.
+// Hết giờ thì tự thử lại video đang mở, sau ba lần liền không được thì để người dùng tự bấm.
+- (void)rest {
+    int minutes = 2 << MIN(_blocks, 2);
+    _blocks++;
+    _restUntil = [NSDate timeIntervalSinceReferenceDate] + minutes * 60;
+#ifdef VD_TEST
+    if (access("/tmp/vd-rest", F_OK) == 0) _restUntil = [NSDate timeIntervalSinceReferenceDate] + minutes * 10;
+#endif
+    [self showRest];
 }
 
-- (void)retryAfterWait {
-    NSInteger waits = _waits;
+- (NSString *)restText {
+    int left = (int)ceil(_restUntil - [NSDate timeIntervalSinceReferenceDate]);
+    NSString *why = VDL(@"YouTube đang tạm chặn phát video trên mạng này để kiểm tra robot.\nĐăng nhập trong ViDi không gỡ được.",
+                        @"YouTube is temporarily blocking playback on this network to check for bots.\nSigning in to ViDi does not lift this.");
+    if (left <= 0) return [why stringByAppendingString:VDL(@"\n\nHãy bấm Thử lại, hoặc xem trên trang YouTube.", @"\n\nTap Try again, or watch on the YouTube site.")];
+    NSString *clock = [NSString stringWithFormat:@"%d:%02d", left / 60, left % 60];
+    return [why stringByAppendingFormat:_blocks > 3 ? VDL(@"\n\nNên đợi thêm %@ rồi bấm Thử lại.", @"\n\nBest to wait another %@, then tap Try again.")
+                                                    : VDL(@"\n\nTự thử lại sau %@.", @"\n\nTrying again in %@."), clock];
+}
+
+- (void)showRest {
+    _noStream = YES;
+    [self fail:[self restText]];
+    [_restClock invalidate];
+    _restClock = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(restTick) userInfo:nil repeats:YES];
+}
+
+- (void)restTick {
+    BOOL over = _restUntil <= [NSDate timeIntervalSinceReferenceDate];
+    if (over) [self stopRestClock];
+    if (over && _blocks <= 3 && !_away) {
+        if (_cover) [self probe]; else [self retry];
+        return;
+    }
+    if (_cover) return;
+    // Chỉ đổi dòng chữ: dựng lại cả trang mỗi giây thì các nút khó bấm.
+    _message = [self restText];
+    [[NSNotificationCenter defaultCenter] postNotificationName:VDPlayerMessageDidChangeNotification object:self];
+}
+
+- (void)giveWay:(NSTimeInterval (^)(void))playing {
+    _cover = [playing copy];
+    if (_video) [[VDLibrary shared] watched:_video];
+}
+
+// Hỏi lại trong lúc trình phát YouTube đang chạy, không đụng tới nó. Bị chặn nữa thì nghỉ tiếp như thường.
+- (void)probe {
+    NSInteger load = _load;
+    [VDAPI stream:_video.videoId completion:^(VDStream *stream, NSError *error) {
+        if (load != self->_load || !self->_cover) return;
+        if (error.code == VDErrorRobot && [error.domain isEqualToString:VDErrorDomain]) { [self rest]; return; }
+        if (error) return;
+        [self->_restClock invalidate];
+        self->_restClock = [NSTimer scheduledTimerWithTimeInterval:1 target:self selector:@selector(takeBack) userInfo:nil repeats:YES];
+    }];
+}
+
+// Luồng đã nhớ sẵn; đợi lúc video đang chạy thật rồi mới chuyển.
+- (void)takeBack {
+    if (!_cover) { [self stopRestClock]; return; }
+    NSTimeInterval t = _away ? -1 : _cover();
+    if (t < 0) return;
+    _takeAt = t;
     [self retry];
-    _waits = waits;
+}
+
+- (void)stopRestClock {
+    [_restClock invalidate];
+    _restClock = nil;
+}
+
+// Mở video: đang nghỉ thì không hỏi YouTube, trừ khi luồng của video này còn nhớ được.
+- (void)start {
+    if (_restUntil > [NSDate timeIntervalSinceReferenceDate] && ![VDAPI hasStream:_video.videoId]) {
+        _load++;            // bỏ câu trả lời của video trước nếu đang chờ
+        _advancing = _fetching = NO;
+        [self showRest];
+        return;
+    }
+    [self retry];
 }
 
 - (void)retry {
-    [NSObject cancelPreviousPerformRequestsWithTarget:self selector:@selector(retryAfterWait) object:nil];
-    _waits = 0;
+    [self stopRestClock];
+    _cover = nil;
     VDVideo *video = _video;
     if (!video) return;
     NSInteger load = ++_load;
@@ -288,6 +538,7 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
     BOOL automatic = _advancing;
     _advancing = NO;
     _message = nil;
+    _noStream = NO;
     _loading = YES;
     _fetching = YES;
     [self changed];
@@ -302,13 +553,21 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
                 if ([self playNext]) return;
             }
             self->_skips = 0;
-            if (error.code == VDErrorRobot) [self waitThenRetry:error.localizedDescription];
-            else [self fail:error.localizedDescription];
+            if (error.code == VDErrorRobot) [self rest];
+            else {
+                self->_noStream = [error.domain isEqualToString:VDErrorDomain];
+                [self fail:error.localizedDescription];
+            }
             return;
         }
         self->_skips = 0;
+        self->_blocks = 0;
+        self->_restUntil = 0;
         video.title = stream.title ?: video.title;
         video.channel = stream.author ?: video.channel;
+        video.channelId = stream.channelId ?: video.channelId;
+        self->_live = stream.live;
+        self->_captions = stream.captions;
         NSNumberFormatter *f = [[NSNumberFormatter alloc] init];
         f.numberStyle = NSNumberFormatterDecimalStyle;
         NSMutableArray *info = [NSMutableArray array];
@@ -399,8 +658,12 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
     _level = _speed > 0 ? [self levelFor:_speed margin:1.2] : 0;
     _upAfter = _lowered = 0;
     if (![self serveVideo]) { [self fail:VDL(@"Không mở được máy chủ phát cục bộ.", @"Could not start the local playback server.")]; return; }
-    if (_away && [VDSettings background] && [VDPlaylist audioOnly:_playlist]) [self playSoundFrom:-1];
-    else [self loadFrom:-1 play:YES];     // -1: từ đầu
+    NSTimeInterval start = [self startTime];
+    if (_away && [VDSettings background] && [VDPlaylist audioOnly:_playlist]) [self playSoundFrom:start];
+    else [self loadFrom:start play:YES];
+    [self pickCaption];
+    [self loadParts];
+    if (!_beat) _beat = [NSTimer scheduledTimerWithTimeInterval:0.25 target:self selector:@selector(beat) userInfo:nil repeats:YES];
     [self changed];
 }
 
@@ -475,10 +738,18 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
     if (_movie.currentPlaybackTime < at - 10 || !(_movie.currentPlaybackTime >= 0)) _movie.currentPlaybackTime = at;
 }
 
+// Video thật sự chạy được mới tính là đã xem.
+- (void)began {
+    if (_noted) return;
+    _noted = YES;
+    [[VDLibrary shared] watched:_video];
+}
+
 - (void)loadState:(NSNotification *)n {
     if (!_movie || n.object != _movie || !(_movie.loadState & MPMovieLoadStatePlayable) || !_loading) return;
     _loading = NO;
     if (_restAt > 0) _movie.currentPlaybackTime = _restAt;
+    [self began];
     [self letGo];
     [self tellLockScreen];
     [self changed];
@@ -487,7 +758,10 @@ NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
 - (void)finished:(NSNotification *)n {
     if (!_movie || n.object != _movie) return;
     NSInteger reason = [n.userInfo[MPMoviePlayerPlaybackDidFinishReasonUserInfoKey] integerValue];
-    if (reason == MPMovieFinishReasonPlaybackEnded && !_loading && [VDSettings autoplay]) [self playNext];
+    if (reason == MPMovieFinishReasonPlaybackEnded && !_loading) {
+        [[VDLibrary shared] stoppedAt:self.length of:self.length video:_video.videoId];
+        if ([VDSettings autoplay]) [self playNext];
+    }
     if (reason != MPMovieFinishReasonPlaybackError) return;
     if (!_lowered && !_away && [self lower]) return;      // có thể chỉ mức này hỏng; thử mức thấp hơn một lần
     [VDAPI forget:_video.videoId];

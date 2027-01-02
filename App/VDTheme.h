@@ -1,4 +1,5 @@
 #import <UIKit/UIKit.h>
+@class VDVideo;
 
 @interface VDTheme : NSObject
 + (void)apply;
@@ -15,6 +16,17 @@
 // Ảnh từ mạng: tải và bo góc ở nền, giữ trong NSCache.
 @interface VDImageView : UIImageView
 @property (nonatomic, copy, readonly) NSString *url;
-- (void)showVideo:(NSString *)videoId large:(BOOL)large;
+- (void)showItem:(VDVideo *)item large:(BOOL)large;
 - (void)showAvatar:(NSString *)url;
+@end
+
+// Phần tử đầu (tên) của từng cặp.
+NSArray *VDNames(NSArray *pairs);
+
+// Dải nút cuộn ngang: chủ đề, bộ lọc, tab của kênh.
+@interface VDChips : UIScrollView
+@property (nonatomic, copy) NSArray *titles;
+@property (nonatomic, assign) NSInteger selected;      // -1: chỉ là các nút bấm, không có mục đang chọn
+@property (nonatomic, copy) void (^pick)(NSInteger index);
++ (CGFloat)height;
 @end
