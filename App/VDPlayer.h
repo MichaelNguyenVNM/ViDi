@@ -1,6 +1,6 @@
 #import <UIKit/UIKit.h>
 #import <MediaPlayer/MediaPlayer.h>
-@class VDVideo;
+@class VDVideo, VDEmbedView;
 
 extern NSString * const VDPlayerDidChangeNotification;
 extern NSString * const VDPlayerMessageDidChangeNotification;     // chỉ dòng báo đổi (đồng hồ đếm ngược)
@@ -33,9 +33,13 @@ extern NSString * const VDPlayerMessageDidChangeNotification;     // chỉ dòng
 - (void)seekTo:(NSTimeInterval)time;
 - (void)showCaption:(NSInteger)index;
 - (void)retry;
-// Trình phát YouTube phát thay. Hết giờ nghỉ thì hỏi lại YouTube; có luồng thì phát tiếp bằng ViDi từ giây mà playing trả về.
-// playing trả về -1 khi chưa nên chuyển (tạm dừng, quảng cáo...).
-- (void)giveWay:(NSTimeInterval (^)(void))playing;
+- (void)useOwn;                   // đóng trình phát YouTube, thử lại bằng ViDi và không tự đổi lại cho video này
+// Trình phát YouTube phát thay khi ViDi không có luồng; nil nếu không dùng. Vị trí, tua, phụ đề, bỏ qua tài trợ, tự phát tiếp
+// và khung thu nhỏ đều đi qua VDPlayer như thường. Hết giờ nghỉ thì hỏi lại YouTube; có luồng thì phát tiếp bằng ViDi.
+@property (nonatomic, readonly) VDEmbedView *embed;
+@property (nonatomic, assign) BOOL embeds;      // nơi đang chứa trình phát có chỗ cho trình phát YouTube (Shorts thì không)
+- (void)openEmbed;      // người dùng bấm nút
+- (void)offerEmbed;     // tự mở nếu nên mở
 - (void)close;
 - (void)remote:(UIEventSubtype)button;
 - (void)showIn:(UIView *)host controls:(BOOL)controls;

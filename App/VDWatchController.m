@@ -19,9 +19,7 @@
     UILabel *_status;
     UIActivityIndicatorView *_wait;
     UIButton *_retry, *_official;
-    VDEmbedView *_embed;                // trình phát của YouTube, khi ViDi không có luồng
-    BOOL _full, _keepFull;              // trình phát YouTube đang phủ cả màn hình; đổi về trình phát ViDi thì giữ toàn màn hình
-    NSString *_own;                     // video mà người dùng đã chọn quay lại trình phát ViDi
+    BOOL _full;                         // trình phát YouTube đang phủ cả màn hình
     UILabel *_quality;                  // độ phân giải đang phát, góc phải thanh tiêu đề
     NSTimer *_clock;
     VDDetails *_details;
@@ -63,7 +61,7 @@ static __weak VDWatchController *Newest;     // trang xem mở sau cùng
     _retry = [VDTheme buttonWithTitle:VDL(@"Thử lại", @"Try again") target:[VDPlayer shared] action:@selector(retry)];
     _retry.hidden = YES;
     [_stage addSubview:_retry];
-    _official = [VDTheme buttonWithTitle:VDL(@"Mở bằng trình phát YouTube", @"Open in YouTube player") target:self action:@selector(openEmbed)];
+    _official = [VDTheme buttonWithTitle:VDL(@"Mở bằng trình phát YouTube", @"Open in YouTube player") target:[VDPlayer shared] action:@selector(openEmbed)];
     _official.titleLabel.font = _retry.titleLabel.font = [UIFont boldSystemFontOfSize:14];
     _official.hidden = YES;
     [_stage addSubview:_official];
@@ -95,6 +93,7 @@ static __weak VDWatchController *Newest;     // trang xem mở sau cùng
     [super viewWillAppear:animated];
     [self applyOrientation:self.interfaceOrientation];
     [[VDMiniPlayer shared] hide];
+    [VDPlayer shared].embeds = YES;
     [[VDPlayer shared] showIn:_stage controls:YES];
     [self playerChanged];
     [_clock invalidate];
@@ -104,7 +103,7 @@ static __weak VDWatchController *Newest;     // trang xem mở sau cùng
 // Lúc viewWillAppear trang chưa có cửa sổ nên chưa tự mở trình phát YouTube được.
 - (void)viewDidAppear:(BOOL)animated {
     [super viewDidAppear:animated];
-    [self playerChanged];
+    [[VDPlayer shared] offerEmbed];
 }
 
 - (void)viewWillDisappear:(BOOL)animated {
@@ -114,10 +113,10 @@ static __weak VDWatchController *Newest;     // trang xem mở sau cùng
     // Khi vào toàn màn hình hàm này cũng chạy, nên chỉ thu nhỏ khi thật sự rời trang.
     if (![self isMovingFromParentViewController] || [self.navigationController.viewControllers containsObject:self]) return;
     [[NSNotificationCenter defaultCenter] removeObserver:self];
-    [self closeEmbed];
+    if (_full) [self toggleFull];
     if (Newest != self) return;         // trang xem khác đã thay chỗ, trình phát là của trang đó
     VDPlayer *p = [VDPlayer shared];
-    if (p.message || ![VDSettings mini]) [p close];
+    if ((p.message && !p.embed) || ![VDSettings mini]) [p close];
     else if (p.video) [[VDMiniPlayer shared] showFrom:[_stage convertRect:_stage.bounds toView:[VDMiniPlayer container]]];
     [self.navigationController setNavigationBarHidden:NO animated:animated];
 }
@@ -132,6 +131,7 @@ static __weak VDWatchController *Newest;     // trang xem mở sau cùng
 
 - (void)skip:(NSInteger)seconds {
     VDPlayer *p = [VDPlayer shared];
+    if (p.embed) { [p.embed skip:seconds]; return; }       // không hiện chữ đè lên trình phát YouTube
     if (p.loading || p.message) return;
     [p seekTo:p.time + seconds];
     UILabel *l = [[UILabel alloc] init];
@@ -154,45 +154,23 @@ static __weak VDWatchController *Newest;     // trang xem mở sau cùng
 
 #pragma mark Trình phát của YouTube
 
-// Tự mở khi ViDi không có luồng. Người dùng đã chọn "Dùng trình phát ViDi" thì để nguyên thông báo và hai nút.
-- (void)openEmbed {
-    VDPlayer *p = [VDPlayer shared];
-    if (_embed || !p.message || !p.noStream) return;
-    _embed = [[VDEmbedView alloc] initWithVideoId:p.video.videoId];
-    __weak VDWatchController *weak = self;
-    _embed.toggleFull = ^{ [weak toggleFull]; };
-    __weak VDEmbedView *embed = _embed;
-    [p giveWay:^NSTimeInterval { return embed ? [embed playingTime] : -1; }];
-    [_stage addSubview:_embed];
-    [self.view setNeedsLayout];
-    [self playerChanged];
-}
-
 - (void)toggleFull {
     _full = !_full;
-    _embed.full = _full;
+    [VDPlayer shared].embed.full = _full;
+    if (!_full) _stage.transform = CGAffineTransformIdentity;
     [[UIApplication sharedApplication] setStatusBarHidden:_full withAnimation:UIStatusBarAnimationNone];
     [self applyOrientation:self.interfaceOrientation];
 }
 
-- (void)closeEmbed {
-    if (!_embed) return;
-    if (_full) [self toggleFull];
-    [_embed close];
-    _embed = nil;
-    [self.view setNeedsLayout];
-}
-
-- (void)useOwnPlayer {
-    _own = _video.videoId;
-    [[VDPlayer shared] retry];
-}
+- (void)useOwn { [[VDPlayer shared] useOwn]; }
 
 #pragma mark Kéo xuống để thu nhỏ
 
 - (BOOL)gestureRecognizerShouldBegin:(UIPanGestureRecognizer *)g {
     if (![g isKindOfClass:[UIPanGestureRecognizer class]]) return YES;
-    if (![VDSettings mini] || _embed) return NO;       // trình phát YouTube có thao tác kéo riêng
+    if (![VDSettings mini] || _full) return NO;
+    VDEmbedView *e = [VDPlayer shared].embed;       // thanh điều khiển dưới hình thì để kéo tua
+    if (e && [g locationInView:e].y > e.bounds.size.height - [VDEmbedView barHeight]) return NO;
     CGPoint v = [g velocityInView:self.view];
     return v.y > 0 && v.y > fabsf(v.x) * 1.5;   // kéo ngang là tua, không phải thu nhỏ
 }
@@ -234,7 +212,7 @@ static __weak VDWatchController *Newest;     // trang xem mở sau cùng
     CGSize s = self.view.bounds.size;
     CGFloat h = [self fillsScreen:self.interfaceOrientation] ? s.height : floorf(MIN(s.width * 9 / 16, s.height * 0.6));
     BOOL fills = [self fillsScreen:self.interfaceOrientation];
-    if (_embed && !fills) h = MAX(h, 200) + [VDEmbedView barHeight];        // YouTube yêu cầu khung nhúng cao ít nhất 200
+    if ([VDPlayer shared].embed && !fills) h = MAX(h, 200) + [VDEmbedView barHeight];        // YouTube yêu cầu khung nhúng cao ít nhất 200
     // bounds và center, vì frame không dùng được lúc khung đang bị kéo thu nhỏ.
     _stage.bounds = CGRectMake(0, 0, s.width, h);
     _stage.center = CGPointMake(s.width / 2, h / 2);
@@ -242,12 +220,13 @@ static __weak VDWatchController *Newest;     // trang xem mở sau cùng
     if (_full && s.height > s.width && UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPhone) {
         _stage.bounds = CGRectMake(0, 0, s.height, s.width);
         _stage.transform = CGAffineTransformMakeRotation(M_PI_2);
-    } else if (_embed) _stage.transform = CGAffineTransformIdentity;
+    } else if (_full) _stage.transform = CGAffineTransformIdentity;
     _status.frame = CGRectMake(20, 8, s.width - 40, h - 62);
     CGFloat a = 84, b = _official.hidden ? 0 : 212, x = (s.width - a - b - (b ? 8 : 0)) / 2;
     _retry.frame = CGRectMake(x, h - 50, a, 38);
     _official.frame = CGRectMake(x + a + 8, h - 50, b, 38);
-    _embed.frame = _stage.bounds;
+    VDEmbedView *e = [VDPlayer shared].embed;
+    if (e.superview == _stage) e.frame = _stage.bounds;
     _wait.center = CGPointMake(s.width / 2, h / 2);
     self.table.frame = CGRectMake(0, h, s.width, MAX(0, s.height - h));
     _panel.frame = self.table.frame;
@@ -374,7 +353,7 @@ static NSString *Clock(NSInteger t) {
     VDLibrary *lib = [VDLibrary shared];
     NSMutableArray *names = [NSMutableArray array], *actions = [NSMutableArray array];
     void (^add)(NSString *, SEL) = ^(NSString *name, SEL action) { [names addObject:name]; [actions addObject:NSStringFromSelector(action)]; };
-    if (_embed) add(VDL(@"Dùng trình phát ViDi", @"Use ViDi player"), @selector(useOwnPlayer));
+    if (p.embed) add(VDL(@"Dùng trình phát ViDi", @"Use ViDi player"), @selector(useOwn));
     if (p.resumed > 0) add(VDL(@"Xem từ đầu", @"Start over"), @selector(restart));
     if (_details.comments) add(VDL(@"Bình luận", @"Comments"), @selector(openComments));
     if ([_details.chapters count]) add(VDL(@"Chương", @"Chapters"), @selector(openChapters));
@@ -408,13 +387,14 @@ static NSString *Clock(NSInteger t) {
     VDPlayer *p = [VDPlayer shared];
     if (!p.video) return;
     _video = p.video;       // đổi khi người dùng chọn video khác hoặc app tự phát tiếp
-    if (_embed && (!p.message || ![_embed.videoId isEqualToString:_video.videoId])) {
-        _keepFull = _full && [_embed.videoId isEqualToString:_video.videoId];
-        [self closeEmbed];
-        _stage.transform = CGAffineTransformIdentity;
-    }
-    if (_keepFull && !p.loading) {
-        _keepFull = NO;
+    if (p.embed.superview == _stage) {
+        __weak VDWatchController *weak = self;
+        p.embed.toggleFull = ^{ [weak toggleFull]; };
+        p.embed.small = NO;
+        p.embed.reshaped = nil;
+        p.embed.full = _full;
+    } else if (_full && !p.loading && !(p.noStream && !p.away)) {       // đổi về trình phát ViDi, hoặc video sau không mở được
+        [self toggleFull];
         if (!p.message) [p.movie setFullscreen:YES animated:NO];
     }
     if (_shown != _video) [self loadRelated];
@@ -423,13 +403,12 @@ static NSString *Clock(NSInteger t) {
     _retry.hidden = !p.message;
     _official.hidden = !p.message || !p.noStream;
     [self.view setNeedsLayout];
-    if (p.noStream && !_embed && !p.away && self.view.window && ![_own isEqualToString:_video.videoId]) { [self openEmbed]; return; }
     self.title = _video.title;
     [self buildHeader];
     [self showQuality];
 }
 
-- (void)showQuality { _quality.text = _embed ? [_embed quality] : [VDPlayer shared].quality; }
+- (void)showQuality { VDPlayer *p = [VDPlayer shared]; _quality.text = p.embed ? [p.embed quality] : p.quality; }
 
 - (void)buildHeader {
     CGFloat w = self.view.bounds.size.width, y = 10;

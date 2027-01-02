@@ -1,15 +1,20 @@
 #import "VDMiniPlayer.h"
 #import "VDPlayer.h"
+#import "VDEmbedView.h"
 #import "VDWatchController.h"
 #import "VDTheme.h"
 #import "VDSettings.h"
 #import <QuartzCore/QuartzCore.h>
+
+@interface VDMiniPlayer () <UIGestureRecognizerDelegate>
+@end
 
 @implementation VDMiniPlayer {
     UIView *_stage;
     UIActivityIndicatorView *_wait;
     UIButton *_toggle, *_close;
     UILabel *_note;
+    BOOL _tall;                 // đang chứa trình phát YouTube, khung theo tỉ lệ video
     BOOL _shown;                // superview không đủ để biết: nó mất khi giao diện được dựng lại
 }
 
@@ -58,12 +63,18 @@
         _toggle = [self button:@"❚❚" action:@selector(toggle)];
         _close = [self button:@"✕" action:@selector(shut)];
         [self addGestureRecognizer:[[UITapGestureRecognizer alloc] initWithTarget:self action:@selector(expand)]];
+        for (UIGestureRecognizer *g in self.gestureRecognizers) g.delegate = self;
         [self addGestureRecognizer:[[UIPanGestureRecognizer alloc] initWithTarget:self action:@selector(drag:)]];
         NSNotificationCenter *nc = [NSNotificationCenter defaultCenter];
         [nc addObserver:self selector:@selector(sync) name:VDPlayerDidChangeNotification object:nil];
         [nc addObserver:self selector:@selector(sync) name:MPMoviePlayerPlaybackStateDidChangeNotification object:nil];
     }
     return self;
+}
+
+// Chạm vào quảng cáo hay báo lỗi của YouTube là của YouTube, chạm vào thanh điều khiển là của các nút.
+- (BOOL)gestureRecognizer:(UIGestureRecognizer *)g shouldReceiveTouch:(UITouch *)touch {
+    return ![[VDPlayer shared].embed webOwns:touch.view] && ![touch.view isKindOfClass:[UIButton class]];
 }
 
 - (void)layoutSubviews {
@@ -82,11 +93,21 @@
     static const CGFloat phone[] = { 144, 176, 224 }, pad[] = { 240, 320, 440 };
     NSInteger size = MAX(0, MIN(2, [VDSettings miniSize]));
     CGFloat w = UI_USER_INTERFACE_IDIOM() == UIUserInterfaceIdiomPad ? pad[size] : phone[size], h = floorf(w * 9 / 16);
+    VDEmbedView *e = [VDPlayer shared].embed;
+    if (_tall && e) { CGSize s = [e smallSize:MAX(w, 200)]; w = s.width; h = s.height; }
     CGFloat bar = [[UIDevice currentDevice].systemVersion floatValue] >= 7 ? 64 : 44;
     return CGRectMake(left ? 8 : c.width - w - 8, top ? bar + 8 : c.height - 49 - 8 - h, w, h);
 }
 
+// Khi ba nút nằm dưới hình của trình phát YouTube: chỗ trống giữa các nút để chạm xuống danh sách bên dưới.
+- (UIView *)hitTest:(CGPoint)point withEvent:(UIEvent *)event {
+    UIView *v = [super hitTest:point withEvent:event];
+    return [VDPlayer shared].embed.below && point.y > self.bounds.size.height - [VDEmbedView barHeight] && ![v isKindOfClass:[UIButton class]] ? nil : v;
+}
+
 - (void)settle {
+    self.backgroundColor = _tall ? [UIColor clearColor] : [UIColor blackColor];
+    self.layer.borderWidth = _tall ? 0 : 1;
     VDCorner corner = [VDSettings corner];
     BOOL left = corner == VDCornerBottomLeft || corner == VDCornerTopLeft, top = corner == VDCornerTopRight || corner == VDCornerTopLeft;
     self.autoresizingMask = (left ? UIViewAutoresizingFlexibleRightMargin : UIViewAutoresizingFlexibleLeftMargin) |
@@ -99,9 +120,11 @@
 
 - (void)showFrom:(CGRect)start {
     _shown = YES;
+    _tall = [VDPlayer shared].embed != nil;
     self.frame = start;
     [[VDMiniPlayer container] addSubview:self];
     [self layoutIfNeeded];
+    [VDPlayer shared].embeds = YES;
     [[VDPlayer shared] showIn:_stage controls:NO];
     [self sync];
     [self settle];
@@ -127,7 +150,19 @@
     VDPlayer *p = [VDPlayer shared];
     if (!p.video) { [self hide]; return; }
     _note.text = VDL(@"Không phát được.\nChạm để thử lại.", @"Playback failed.\nTap to try again.");
-    _note.hidden = !p.message;
+    VDEmbedView *e = p.embed;
+    if (e) {
+        __weak VDMiniPlayer *weak = self;
+        e.small = YES;
+        e.full = NO;
+        e.toggleFull = ^{ [weak expand]; };
+        e.shut = ^{ [weak shut]; };
+        e.reshaped = ^{ [weak refresh]; };
+    }
+    _stage.userInteractionEnabled = e != nil;       // trình phát YouTube có ba nút riêng
+    _close.hidden = e != nil;
+    if (_tall != (e != nil)) { _tall = e != nil; [self settle]; }
+    _note.hidden = !p.message || e;
     if (p.loading) [_wait startAnimating]; else [_wait stopAnimating];
     _toggle.hidden = !p.movie;
     [_toggle setTitle:(p.movie.playbackState == MPMoviePlaybackStatePlaying ? @"❚❚" : @"▶") forState:UIControlStateNormal];

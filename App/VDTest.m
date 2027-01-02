@@ -106,8 +106,8 @@ static void FakeDrag(id target, CGPoint move, CGPoint speed) {
         UITableView *t = [top valueForKey:@"_hints"];
         [s appendFormat:@" chu=%@ goiy=%d an=%d le=%.0f", [[top valueForKey:@"_bar"] text], (int)[t numberOfRowsInSection:0], t.hidden, t.contentInset.bottom];
     }
-    UIView *embed = [top isKindOfClass:NSClassFromString(@"VDWatchController")] ? [top valueForKey:@"_embed"] : nil;
-    if (embed) [s appendFormat:@" NHUNG net=%@ cham=%d %@ %@", [[top valueForKey:@"_quality"] text], [[embed hitTest:CGPointMake(embed.bounds.size.width / 2, 90) withEvent:nil] isDescendantOfView:[embed valueForKey:@"_web"]], NSStringFromCGRect(embed.frame), [[embed valueForKey:@"_web"] stringByEvaluatingJavaScriptFromString:
+    UIView *embed = (UIView *)player.embed;
+    if (embed) [s appendFormat:@" NHUNG ten=%d net=%@ nho=%d luu=%.0f/%.0f phude=%d/%d cham=%d %@ %@", [player.video.title length] > 0, [(id)embed valueForKey:@"quality"], [[(id)embed valueForKey:@"small"] boolValue], player.time, player.length, (int)player.caption, (int)[player.captions count], [[embed hitTest:CGPointMake(embed.bounds.size.width / 2, 90) withEvent:nil] isDescendantOfView:[embed valueForKey:@"_web"]], NSStringFromCGRect(embed.frame), [[embed valueForKey:@"_web"] stringByEvaluatingJavaScriptFromString:
         @"(function(){var v=document.getElementsByTagName('video')[0],e=document.querySelector('.ytp-error-content'),m=document.getElementById('movie_player');return location.pathname+' '+document.readyState+' yt='+(m&&m.getPlayerState?m.getPlayerState():'?')+' '+(v?'t='+v.currentTime.toFixed(1)+' '+v.videoWidth+'x'+v.videoHeight+' dung='+v.paused+(e?' loi='+e.innerText:''):'chua co video '+(document.body?document.body.innerText.substr(0,80):''))})()"]];
     if (mini.superview) [s appendFormat:@" MINI=%@ hinh=%@", NSStringFromCGRect(mini.frame), NSStringFromCGRect(player.movie.view.frame)];
     if ([top isKindOfClass:NSClassFromString(@"VDCodeController")])
@@ -194,14 +194,14 @@ static void FakeDrag(id target, CGPoint move, CGPoint speed) {
         }
         // Trang xem: do openComments | openChapters | openCaptions | toggleLater | toggleFollow | openChannel | restart; panel N chọn hàng N
         else if ([cmd hasPrefix:@"line "]) {     // kéo thanh tua dưới trình phát YouTube tới giây N
-            UISlider *l = [[top valueForKey:@"_embed"] valueForKey:@"_line"];
+            UISlider *l = [(id)player.embed valueForKey:@"_line"];
             [l sendActionsForControlEvents:UIControlEventTouchDown];
             l.value = [[cmd substringFromIndex:5] floatValue];
             [l sendActionsForControlEvents:UIControlEventValueChanged];
             [l sendActionsForControlEvents:UIControlEventTouchUpInside];
         }
-        else if ([cmd hasPrefix:@"bar "]) [[[top valueForKey:@"_embed"] valueForKey:[cmd substringFromIndex:4]] sendActionsForControlEvents:UIControlEventTouchUpInside];     // _play _back _ahead _size
-        else if ([cmd hasPrefix:@"js "]) Log([@"JS " stringByAppendingString:[[[top valueForKey:@"_embed"] valueForKey:@"_web"] stringByEvaluatingJavaScriptFromString:[cmd substringFromIndex:3]] ?: @""]);
+        else if ([cmd hasPrefix:@"bar "]) [[(id)player.embed valueForKey:[cmd substringFromIndex:4]] sendActionsForControlEvents:UIControlEventTouchUpInside];     // _play _back _ahead _size
+        else if ([cmd hasPrefix:@"js "]) Log([@"JS " stringByAppendingString:[[(id)player.embed valueForKey:@"_web"] stringByEvaluatingJavaScriptFromString:[cmd substringFromIndex:3]] ?: @""]);
         else if ([cmd hasPrefix:@"do "]) [top performSelector:NSSelectorFromString([cmd substringFromIndex:3]) withObject:nil afterDelay:0];
         else if ([cmd hasPrefix:@"panel "]) {
             VDPanel *panel = [top valueForKey:@"_panel"];

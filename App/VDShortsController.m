@@ -73,6 +73,7 @@
 
 - (void)viewWillAppear:(BOOL)animated {
     [super viewWillAppear:animated];
+    [VDPlayer shared].embeds = NO;
     [[VDPlayer shared] showIn:_stage controls:NO];
     [self sync];
 }

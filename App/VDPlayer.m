@@ -6,6 +6,7 @@
 #import "VDPlaylist.h"
 #import "VDSettings.h"
 #import "VDLibrary.h"
+#import "VDEmbedView.h"
 #import <AVFoundation/AVFoundation.h>
 
 NSString * const VDPlayerDidChangeNotification = @"VDPlayerDidChange";
@@ -37,7 +38,9 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
     NSInteger _blocks;          // số lần liền nhau bị YouTube hỏi robot
     NSTimeInterval _restUntil;  // nghỉ tới lúc này
     NSTimer *_restClock;
-    NSTimeInterval (^_cover)(void);     // có khi trình phát YouTube đang phát thay
+    NSString *_own;             // video mà người dùng đã chọn quay lại trình phát ViDi
+    BOOL _auto, _over;          // video này do tự phát mở ra; trình phát YouTube đã báo hết video
+    NSInteger _asks;            // số lần đã hỏi trình phát YouTube về phụ đề
     NSTimeInterval _takeAt;             // giây nhận lại từ trình phát YouTube
     BOOL _wasPlaying;           // lúc app sắp rời màn hình
     UIBackgroundTaskIdentifier _task;
@@ -47,6 +50,7 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
     NSArray *_cues;             // phụ đề đang hiện: @[bắt đầu, kết thúc, chữ]
     UILabel *_line;
     NSMutableArray *_parts;     // đoạn tài trợ chưa bỏ qua
+    NSTimeInterval _from;       // lần nạp này bắt đầu từ giây nào; lúc chưa tới đó trình phát báo giây 0, đừng tưởng đang ở đoạn mở đầu
     NSTimeInterval _flashUntil;
     NSMutableArray *_played;    // các videoId đã phát gần đây, để không lặp vòng
 }
@@ -81,19 +85,22 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
 #pragma mark Vị trí, phụ đề, đoạn tài trợ
 
 - (NSTimeInterval)time {
+    if (_embed) return _embed.time;
     NSTimeInterval t = _sound ? CMTimeGetSeconds(_sound.currentTime) : _movie.currentPlaybackTime;
     return t > 0 ? t : 0;
 }
 
 - (NSTimeInterval)length {
+    if (_embed) return _embed.length;
     NSTimeInterval t = _live ? 0 : _sound ? CMTimeGetSeconds(_sound.currentItem.duration) : _movie.duration;
     return t > 0 && t < 1e6 ? t : 0;
 }
 
 - (void)seekTo:(NSTimeInterval)time {
-    if (_loading || !(_movie || _sound)) return;
+    if (_loading || !(_movie || _sound || _embed)) return;
     time = MAX(0, self.length > 0 ? MIN(time, self.length - 1) : time);
     _restAt = 0;
+    if (_embed) { [_embed seekTo:time]; return; }
     if (_sound) [_sound seekToTime:CMTimeMakeWithSeconds(time, 600)];
     else _movie.currentPlaybackTime = time;
     [self tellLockScreen];
@@ -105,11 +112,12 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
 }
 
 - (void)beat {
-    if (!_video || _loading || _message) { _line.hidden = YES; return; }
+    if (!_video || _loading || (_message && !_embed)) { _line.hidden = YES; return; }
+    if (_embed && ![self beatEmbed]) return;
     NSTimeInterval now = self.time;
     for (NSArray *part in _parts) {
         double from = [part[0] doubleValue], to = [part[1] doubleValue];
-        if (now < from || now > to - 1) continue;
+        if (now < from || now > to - 1 || (!_embed && to <= _from)) continue;
         [_parts removeObjectIdenticalTo:part];     // tua ngược lại để xem thì không bị bỏ qua lần nữa
         [self seekTo:to];
         [self flash:VDL(@"Đã bỏ qua một đoạn", @"Skipped a segment")];
@@ -126,7 +134,38 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
     [self write:text];
 }
 
+// Trả về NO khi trình phát YouTube chưa chạy video (đang tải, tạm dừng, quảng cáo, đã hết).
+- (BOOL)beatEmbed {
+    if (_embed.ended && !_over) {
+        _over = YES;
+        [[VDLibrary shared] stoppedAt:self.length of:self.length video:_video.videoId];
+        if ([VDSettings autoplay]) [self playNext];
+    } else if (_embed.failed && _auto) {
+        _auto = NO;
+        [self passOver];
+    }
+    if (!_embed.running) return NO;
+    _over = _auto = NO;
+    _skips = 0;
+    if ([_video.title length]) [self began];       // mở bằng liên kết thì tên video tới sau
+    if (!_captions && _asks < 40 && ++_asks % 8 == 0 && (_captions = [_embed captions])) {
+        [self pickCaption];
+        if (_caption < 0) [_embed showCaption:nil];        // nạp phụ đề xong YouTube có thể tự bật
+        [self changed];
+    }
+    return YES;
+}
+
+// Tự phát gặp video không xem được thì sang video sau, nhưng không dò mãi.
+- (BOOL)passOver {
+    if (_skips >= 5) return NO;
+    _skips++;
+    if (_queue) _related = _queue;
+    return [self playNext];
+}
+
 - (void)flash:(NSString *)text {
+    if (_embed) { [_embed say:text]; return; }
     _flashUntil = [NSDate timeIntervalSinceReferenceDate] + 2;
     [self write:text];
 }
@@ -156,9 +195,10 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
 - (void)showCaption:(NSInteger)index {
     _caption = index >= 0 && index < (NSInteger)[_captions count] ? index : -1;
     _cues = nil;
-    if (_caption < 0) { [VDSettings setCaptionLang:@""]; return; }
+    if (_caption < 0) { [VDSettings setCaptionLang:@""]; [_embed showCaption:nil]; return; }
     NSDictionary *track = _captions[_caption];
     [VDSettings setCaptionLang:track[@"code"]];
+    if (_embed) { [_embed showCaption:track]; return; }
     NSInteger load = _load;
     [VDAPI captions:track completion:^(NSArray *cues) {
         if (load != self->_load || self->_caption != index) return;
@@ -231,7 +271,7 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
     _away = NO;
     [self letGo];
     if (_movie) { [_server restart]; return; }
-    if (!_sound) { [self changed]; return; }
+    if (!_sound) { [self changed]; [self offerEmbed]; return; }
     if (_fetching) { [self stopSound]; return; }      // có luồng của video mới là phát bằng trình phát có hình
     BOOL playing = _sound.rate > 0 || _loading;
     NSTimeInterval now = CMTimeGetSeconds(_sound.currentTime), all = CMTimeGetSeconds(_sound.currentItem.duration);
@@ -247,6 +287,7 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
 // Ở nền dùng AVPlayer với luồng chỉ có tiếng: không tải, không giải mã hình.
 // MPMoviePlayerController của iOS 6 không chịu bắt đầu phát khi app đã ở nền.
 - (BOOL)playSoundFrom:(NSTimeInterval)start {
+    _from = start;
     NSString *playlist = _playlist, *sound = [VDPlaylist audioOnly:playlist];
     if (!sound) { [_movie play]; return NO; }      // tiếng nằm chung với hình: cứ phát tiếp
     [self hold];
@@ -352,7 +393,7 @@ NSString * const VDPlayerMessageDidChangeNotification = @"VDPlayerMessageDidChan
     [self forgetExtras];
     _list = nil;
     [self stopRestClock];
-    _cover = nil;
+    [self dropEmbed];
     _fetching = NO;
     [self dropMovie];
     [_server stop];
@@ -381,8 +422,9 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
 }
 
 - (void)open:(VDVideo *)video {
-    if ([video.videoId isEqualToString:_video.videoId] && (_movie || _sound || _loading)) return;
+    if ([video.videoId isEqualToString:_video.videoId] && (_movie || _sound || _loading || _embed)) return;
     [self note];
+    _own = nil;
     [self forgetExtras];
     if (IndexOf(_list, video.videoId) == NSNotFound) _list = nil;      // rẽ sang video ngoài danh sách
     // Dùng bản sao, vì thông tin chi tiết ghi thêm ở dưới không được lẫn vào danh sách.
@@ -401,7 +443,7 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
     [_played addObject:v.videoId];
     if ([_played count] > 50) [_played removeObjectAtIndex:0];
     [self stopRestClock];
-    _cover = nil;
+    [self dropEmbed];
     _takeAt = 0;
     [self start];
 }
@@ -477,25 +519,53 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
     BOOL over = _restUntil <= [NSDate timeIntervalSinceReferenceDate];
     if (over) [self stopRestClock];
     if (over && _blocks <= 3 && !_away) {
-        if (_cover) [self probe]; else [self retry];
+        if (_embed) [self probe]; else [self retry];
         return;
     }
-    if (_cover) return;
+    if (_embed) return;
     // Chỉ đổi dòng chữ: dựng lại cả trang mỗi giây thì các nút khó bấm.
     _message = [self restText];
     [[NSNotificationCenter defaultCenter] postNotificationName:VDPlayerMessageDidChangeNotification object:self];
 }
 
-- (void)giveWay:(NSTimeInterval (^)(void))playing {
-    _cover = [playing copy];
-    if (_video) [[VDLibrary shared] watched:_video];
+#pragma mark Trình phát YouTube phát thay
+
+- (void)openEmbed {
+    if (_embed || !_message || !_noStream || !_video) return;
+    [self forgetExtras];
+    _over = NO;
+    _asks = 0;
+    _resumed = [[VDLibrary shared] resumeTime:_video.videoId];
+    _embed = [[VDEmbedView alloc] initWithVideoId:_video.videoId from:_resumed];
+    [self loadParts];
+    [self startBeat];
+    [self attach];
+    [self changed];
+}
+
+// Người dùng đã chọn "Dùng trình phát ViDi" thì để nguyên thông báo và hai nút.
+- (void)offerEmbed {
+    if (_embeds && !_away && _host.window && ![_own isEqualToString:_video.videoId]) [self openEmbed];
+}
+
+- (void)dropEmbed {
+    if (!_embed) return;
+    VDEmbedView *old = _embed;
+    _embed = nil;
+    [old close];
+    [self forgetExtras];
+}
+
+- (void)useOwn {
+    _own = _video.videoId;
+    [self retry];
 }
 
 // Hỏi lại trong lúc trình phát YouTube đang chạy, không đụng tới nó. Bị chặn nữa thì nghỉ tiếp như thường.
 - (void)probe {
     NSInteger load = _load;
     [VDAPI stream:_video.videoId completion:^(VDStream *stream, NSError *error) {
-        if (load != self->_load || !self->_cover) return;
+        if (load != self->_load || !self->_embed) return;
         if (error.code == VDErrorRobot && [error.domain isEqualToString:VDErrorDomain]) { [self rest]; return; }
         if (error) return;
         [self->_restClock invalidate];
@@ -505,8 +575,8 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
 
 // Luồng đã nhớ sẵn; đợi lúc video đang chạy thật rồi mới chuyển.
 - (void)takeBack {
-    if (!_cover) { [self stopRestClock]; return; }
-    NSTimeInterval t = _away ? -1 : _cover();
+    if (!_embed) { [self stopRestClock]; return; }
+    NSTimeInterval t = _away ? -1 : [_embed playingTime];
     if (t < 0) return;
     _takeAt = t;
     [self retry];
@@ -521,6 +591,8 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
 - (void)start {
     if (_restUntil > [NSDate timeIntervalSinceReferenceDate] && ![VDAPI hasStream:_video.videoId]) {
         _load++;            // bỏ câu trả lời của video trước nếu đang chờ
+        _auto = _advancing;
+        if (!_auto) _skips = 0;
         _advancing = _fetching = NO;
         [self showRest];
         return;
@@ -530,12 +602,13 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
 
 - (void)retry {
     [self stopRestClock];
-    _cover = nil;
+    if (_embed) [self note];
+    [self dropEmbed];
     VDVideo *video = _video;
     if (!video) return;
     NSInteger load = ++_load;
     if (!_advancing) [self dropMovie];   // tự phát tiếp thì giữ trình phát, để không bị thoát toàn màn hình
-    BOOL automatic = _advancing;
+    BOOL automatic = _auto = _advancing;
     _advancing = NO;
     _message = nil;
     _noStream = NO;
@@ -546,13 +619,9 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
         if (load != self->_load) return;
         self->_fetching = NO;
         if (error) {
-            // Tự phát gặp video không có luồng phát thì sang video sau, nhưng không dò mãi.
-            if (automatic && error.code == VDErrorNoStream && self->_skips < 5) {
-                self->_skips++;
-                self->_related = self->_queue;
-                if ([self playNext]) return;
-            }
-            self->_skips = 0;
+            // Có chỗ cho trình phát YouTube thì để nó thử; không thì sang video sau.
+            if (automatic && error.code == VDErrorNoStream && (!self->_embeds || self->_away) && [self passOver]) return;
+            if (!automatic) self->_skips = 0;
             if (error.code == VDErrorRobot) [self rest];
             else {
                 self->_noStream = [error.domain isEqualToString:VDErrorDomain];
@@ -663,8 +732,12 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
     else [self loadFrom:start play:YES];
     [self pickCaption];
     [self loadParts];
-    if (!_beat) _beat = [NSTimer scheduledTimerWithTimeInterval:0.25 target:self selector:@selector(beat) userInfo:nil repeats:YES];
+    [self startBeat];
     [self changed];
+}
+
+- (void)startBeat {
+    if (!_beat) _beat = [NSTimer scheduledTimerWithTimeInterval:0.25 target:self selector:@selector(beat) userInfo:nil repeats:YES];
 }
 
 - (void)showIn:(UIView *)host controls:(BOOL)controls {
@@ -688,6 +761,7 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
 }
 
 - (void)loadFrom:(NSTimeInterval)start play:(BOOL)play {
+    _from = start;
     // Đổi địa chỉ trên một trình phát đang chạy từng làm mediaserverd của iOS 6 treo, kéo theo cả app.
     // Vì vậy luôn tạo trình phát mới; chỉ dùng lại khi đang toàn màn hình, để không bị thoát ra.
     if (!_movie.fullscreen) {
@@ -714,7 +788,13 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
 
 - (void)attach {
     UIView *host = _host;
-    if (!_movie || !host) return;
+    if (!host) return;
+    if (_embed && _embed.superview != host) {
+        _embed.frame = host.bounds;
+        _embed.autoresizingMask = UIViewAutoresizingFlexibleWidth | UIViewAutoresizingFlexibleHeight;
+        [host addSubview:_embed];
+    }
+    if (!_movie) return;
     MPMovieControlStyle style = _controls ? MPMovieControlStyleEmbedded : MPMovieControlStyleNone;
     if (!_movie.fullscreen && _movie.controlStyle != style) _movie.controlStyle = style;
     if (_movie.view.superview == host) return;
@@ -728,6 +808,7 @@ static NSInteger IndexOf(NSArray *list, NSString *videoId) {
     _loading = NO;
     _message = [message copy];
     [self changed];
+    [self offerEmbed];
 }
 
 // iOS 6 bỏ qua initialPlaybackTime nếu nạp xong mà chưa phát, nên đưa về chỗ cũ khi người xem bấm phát.
